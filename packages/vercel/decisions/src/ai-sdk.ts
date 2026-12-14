@@ -1,1 +1,283 @@
-export {};
+import type {
+  Experimental_DecisionModel,
+  Experimental_DecisionQuestion,
+} from "ai";
+import {
+  checkDecisionAvailability,
+  createSessionFromModel,
+  requireDecisionModel,
+} from "./decision-session";
+import {
+  isValidCount,
+  optionCountRanges,
+  questionCountRange,
+  requireDecisionKey,
+  requireNonblankString,
+} from "./schema";
+import type {
+  CreateDecisionSessionOptions,
+  Decision,
+  DecisionAvailability,
+  DecisionQuestion,
+  DecisionSchema,
+} from "./types";
+
+type SdkDecisionModel = Extract<
+  Experimental_DecisionModel,
+  { doDecide: unknown }
+>;
+type SdkDecisionResult = Awaited<ReturnType<SdkDecisionModel["doDecide"]>>;
+type SdkDecisionAnswer = SdkDecisionResult["answers"][string];
+type SdkQuestions = Readonly<Record<string, Experimental_DecisionQuestion>>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function propertyPath(path: string, key: string): string {
+  return /^[A-Za-z_$][\w$]*$/.test(key)
+    ? `${path}.${key}`
+    : `${path}[${JSON.stringify(key)}]`;
+}
+
+function translateQuestions(questions: SdkQuestions): DecisionSchema {
+  if (!isRecord(questions)) {
+    throw new TypeError("questions must be a question map");
+  }
+
+  const entries = Object.entries(questions);
+  if (!isValidCount(entries.length, questionCountRange)) {
+    throw new TypeError(
+      `questions must contain ${questionCountRange.join("–")} questions`,
+    );
+  }
+
+  return {
+    questions: entries.map(([id, question]) => {
+      const field = propertyPath("questions", id);
+      requireDecisionKey(id, `${field} key`);
+      if (!isRecord(question)) {
+        throw new TypeError(`${field} must be a question object`);
+      }
+      const { type } = question;
+      const prompt = requireNonblankString(
+        question.instructions,
+        `${field}.instructions`,
+      );
+      const criteriaField = `${field}.criteria`;
+
+      switch (type) {
+        case "boolean":
+          if (question.criteria != null) {
+            throw new TypeError(`${criteriaField} must be omitted or null`);
+          }
+          return { id, prompt, type };
+        case "choice": {
+          const { criteria } = question;
+          if (!isRecord(criteria)) {
+            throw new TypeError(`${criteriaField} must be a choice map`);
+          }
+          const entries = Object.entries(criteria);
+          const range = optionCountRanges.choice;
+          if (!isValidCount(entries.length, range)) {
+            throw new TypeError(
+              `${criteriaField} must contain ${range.join("–")} choices`,
+            );
+          }
+          const options = entries.map(([label, description]) => {
+            const optionField = propertyPath(criteriaField, label);
+            requireDecisionKey(label, `${optionField} key`);
+            if (description === null) return { label };
+            if (typeof description !== "string") {
+              throw new TypeError(`${optionField} must be a string or null`);
+            }
+            return { label, description };
+          });
+          return { id, prompt, type, options };
+        }
+        case "score": {
+          const { criteria } = question;
+          if (!Array.isArray(criteria)) {
+            throw new TypeError(`${criteriaField} must be an ordered rubric`);
+          }
+          const range = optionCountRanges.score;
+          const optionCount = criteria.length;
+          if (!isValidCount(optionCount, range)) {
+            throw new TypeError(
+              `${criteriaField} must contain ${range.join("–")} score levels`,
+            );
+          }
+          const options = Array.from({ length: optionCount }, (_, index) => {
+            const description: unknown = Object.prototype.hasOwnProperty.call(
+              criteria,
+              index,
+            )
+              ? criteria[index]
+              : undefined;
+            if (typeof description !== "string") {
+              throw new TypeError(
+                `${criteriaField}[${index}] must be a string`,
+              );
+            }
+            return { label: String(index), description };
+          });
+          return { id, prompt, type, options };
+        }
+        default:
+          throw new TypeError(
+            `${field}.type must be boolean, choice, or score`,
+          );
+      }
+    }),
+  };
+}
+
+function sameQuestion(expected: DecisionQuestion, received: DecisionQuestion) {
+  if (expected.type !== received.type || expected.prompt !== received.prompt) {
+    return false;
+  }
+  if (expected.type === "boolean" || received.type === "boolean") {
+    return true;
+  }
+  if (expected.options.length !== received.options.length) {
+    return false;
+  }
+  if (expected.type === "score") {
+    return expected.options.every(
+      (option, index) =>
+        option.description === received.options[index].description,
+    );
+  }
+
+  const byLabel = new Map(
+    received.options.map((option) => [option.label, option]),
+  );
+  return expected.options.every(({ label, description }) => {
+    const option = byLabel.get(label);
+    return option !== undefined && option.description === description;
+  });
+}
+
+function assertMatchingQuestions(
+  expected: DecisionSchema,
+  received: DecisionSchema,
+) {
+  const byId = new Map(
+    received.questions.map((question) => [question.id, question]),
+  );
+  for (const question of expected.questions) {
+    const candidate = byId.get(question.id);
+    if (!candidate || !sameQuestion(question, candidate)) {
+      throw new TypeError(
+        `${propertyPath("questions", question.id)} must match the question used to create the model`,
+      );
+    }
+    byId.delete(question.id);
+  }
+  for (const id of byId.keys()) {
+    throw new TypeError(
+      `${propertyPath("questions", id)} was not supplied when creating the model`,
+    );
+  }
+}
+
+function translateAnswer(
+  question: DecisionQuestion,
+  decision: Decision,
+): SdkDecisionAnswer {
+  const { type, id } = question;
+  const { label, probabilities, score } = decision;
+  switch (type) {
+    case "boolean":
+      return { type, probability: probabilities.true };
+    case "choice":
+      return { type, choice: label, probabilities };
+    case "score":
+      if (score === undefined) {
+        throw new Error(
+          `Question "${id}" is missing a native score. The zero-based score contract requires Chrome 160 (verified on 160.0.8195.19).`,
+        );
+      }
+      return { type, score, probabilities };
+  }
+}
+
+/**
+ * Reports Chrome's native readiness for the SDK questions without creating a
+ * session. Chrome 159 can report `available` while still using the legacy
+ * `expectedScore` field. The adapter targets Chrome 160 for score questions.
+ */
+export function getBrowserDecisionModelAvailability(
+  questions: SdkQuestions,
+): Promise<DecisionAvailability> {
+  return checkDecisionAvailability(() => translateQuestions(questions));
+}
+
+/**
+ * Creates a text-only decision model. Call from a user gesture when Chrome
+ * needs to download the model. Use the same questions with experimental_decide.
+ */
+export async function createBrowserDecisionModel(
+  questions: SdkQuestions,
+  options?: CreateDecisionSessionOptions,
+): Promise<SdkDecisionModel & { destroy(): void }> {
+  const native = requireDecisionModel();
+  const schema = translateQuestions(questions);
+  const session = await createSessionFromModel(native, schema, options);
+
+  return {
+    specificationVersion: "v4",
+    provider: "browser-ai",
+    modelId: "chrome-decisions",
+    supportedQuestionTypes: ["boolean", "choice", "score"],
+    async doDecide({
+      state,
+      questions,
+      abortSignal,
+      maxOutputTokens,
+      reasoning,
+    }) {
+      const part =
+        Array.isArray(state) && state.length === 1 ? state[0] : undefined;
+      if (part?.type !== "text" || typeof part.text !== "string") {
+        throw new TypeError("state must contain exactly one text part");
+      }
+      assertMatchingQuestions(schema, translateQuestions(questions));
+
+      const decisions = await session.decide(
+        part.text,
+        abortSignal === undefined ? undefined : { signal: abortSignal },
+      );
+      const answers: [string, SdkDecisionAnswer][] = [];
+      const confidence: [string, number][] = [];
+      for (const question of schema.questions) {
+        const { id } = question;
+        if (!Object.prototype.hasOwnProperty.call(decisions, id)) {
+          throw new Error(`Chrome returned no decision for question "${id}"`);
+        }
+        const decision = decisions[id];
+        answers.push([id, translateAnswer(question, decision)]);
+        confidence.push([id, decision.confidence]);
+      }
+
+      const warnings: SdkDecisionResult["warnings"] = [];
+      if (maxOutputTokens !== undefined) {
+        warnings.push({ type: "unsupported", feature: "maxOutputTokens" });
+      }
+      if (reasoning !== undefined) {
+        warnings.push({ type: "unsupported", feature: "reasoning" });
+      }
+
+      return {
+        answers: Object.fromEntries(answers),
+        providerMetadata: {
+          "browser-ai": { confidence: Object.fromEntries(confidence) },
+        },
+        warnings,
+      };
+    },
+    destroy() {
+      session.destroy();
+    },
+  };
+}

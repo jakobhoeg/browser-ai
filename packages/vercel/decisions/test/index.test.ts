@@ -275,6 +275,10 @@ test.each([
   },
   {
     field: "questions[0].id",
+    schema: { questions: [{ ...booleanQuestion, id: "ticket\uD800" }] },
+  },
+  {
+    field: "questions[0].id",
     schema: { questions: [{ ...booleanQuestion, id: 12 }] },
   },
   {
@@ -313,6 +317,7 @@ test.each([
   ...[
     { field: "", option: null },
     { field: ".label", option: { label: "\u00a0" } },
+    { field: ".label", option: { label: "accounts\uDC00" } },
     { field: ".label", option: { label: 0 } },
     { field: ".label", option: { label: "billing" } },
     { field: ".description", option: { label: "accounts", description: null } },

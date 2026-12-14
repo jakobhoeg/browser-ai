@@ -27,26 +27,28 @@
         "default": "./dist/ai-sdk.mjs"
       },
       "require": {
-        "types": "./dist/ai-sdk.d.ts",
+        "types": "./types/ai-sdk.d.cts",
         "default": "./dist/ai-sdk.js"
       }
     }
   },
   "files": [
-    "dist/**/*"
+    "dist/**/*",
+    "types/ai-sdk.d.cts"
   ],
   "sideEffects": false,
   "scripts": {
     "build": "tsup",
-    "build:test": "npm run test:run && npm run build",
+    "build:test": "npm run test:run && npm run build && npm run test:package-types",
     "dev": "tsup --watch",
     "check-types": "tsc --noEmit",
     "test": "vitest",
-    "test:run": "vitest run"
+    "test:run": "vitest run",
+    "test:package-types": "tsc -p test/tsconfig.package-types.json"
   },
   "license": "Apache-2.0",
   "peerDependencies": {
-    "ai": "^7.0.0"
+    "ai": "~7.1.0"
   },
   "peerDependenciesMeta": {
     "ai": {
@@ -54,7 +56,9 @@
     }
   },
   "devDependencies": {
-    "ai": "7.0.22",
+    "@types/json-schema": "^7.0.15",
+    "@types/node": "^22.20.8",
+    "ai": "7.1.0",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
     "vitest": "^5.0.5"

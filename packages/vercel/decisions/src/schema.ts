@@ -1,33 +1,52 @@
 import type { NativeDecisionCoreOptions } from "./native";
 import type { DecisionOption } from "./types";
 
+export const questionCountRange = [1, 16] as const;
+export const optionCountRanges = {
+  choice: [2, 26],
+  score: [2, 11],
+} as const;
+
+export function isValidCount(
+  count: number,
+  [min, max]: readonly [number, number],
+): boolean {
+  return Number.isInteger(count) && count >= min && count <= max;
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   // Object preserves identity for arrays, functions, and other objects.
   return Object(value) === value;
 }
 
-function requireNonblankString(value: unknown, field: string): string {
+export function requireNonblankString(value: unknown, field: string): string {
   if (typeof value !== "string" || value.trim() === "") {
     throw new TypeError(`${field} must be a nonblank string`);
   }
   return value;
 }
 
+export function requireDecisionKey(value: unknown, field: string): string {
+  const key = requireNonblankString(value, field);
+  // In Unicode mode, the range matches only unpaired surrogates.
+  if (/[\uD800-\uDFFF]/u.test(key)) {
+    throw new TypeError(`${field} must not contain unpaired UTF-16 surrogates`);
+  }
+  return key;
+}
+
 function translateOptions(
   options: unknown,
   field: string,
-  maxOptions: number,
+  type: keyof typeof optionCountRanges,
 ): DecisionOption[] {
-  const invalidOptions = `${field} must be an array of 2–${maxOptions} options`;
+  const range = optionCountRanges[type];
+  const invalidOptions = `${field} must be an array of ${range.join("–")} options`;
   if (!Array.isArray(options)) {
     throw new TypeError(invalidOptions);
   }
   const optionCount = options.length;
-  if (
-    !Number.isInteger(optionCount) ||
-    optionCount < 2 ||
-    optionCount > maxOptions
-  ) {
+  if (!isValidCount(optionCount, range)) {
     throw new TypeError(invalidOptions);
   }
 
@@ -42,7 +61,7 @@ function translateOptions(
       throw new TypeError(`${optionField} must be an option object`);
     }
 
-    const label = requireNonblankString(option.label, `${optionField}.label`);
+    const label = requireDecisionKey(option.label, `${optionField}.label`);
     if (labels.has(label)) {
       throw new TypeError(
         `${optionField}.label must be unique within the question`,
@@ -65,16 +84,12 @@ function translateOptions(
 
 export function translateSchema(schema: unknown): NativeDecisionCoreOptions {
   const questions = isObject(schema) ? schema.questions : undefined;
-  const invalidQuestions = "questions must be an array of 1–16 questions";
+  const invalidQuestions = `questions must be an array of ${questionCountRange.join("–")} questions`;
   if (!Array.isArray(questions)) {
     throw new TypeError(invalidQuestions);
   }
   const questionCount = questions.length;
-  if (
-    !Number.isInteger(questionCount) ||
-    questionCount < 1 ||
-    questionCount > 16
-  ) {
+  if (!isValidCount(questionCount, questionCountRange)) {
     throw new TypeError(invalidQuestions);
   }
 
@@ -97,7 +112,7 @@ export function translateSchema(schema: unknown): NativeDecisionCoreOptions {
       throw new TypeError(`${field}.type must be boolean, choice, or score`);
     }
 
-    const id = requireNonblankString(question.id, `${field}.id`);
+    const id = requireDecisionKey(question.id, `${field}.id`);
     if (ids.has(id)) {
       throw new TypeError(`${field}.id must be unique within the schema`);
     }
@@ -120,11 +135,7 @@ export function translateSchema(schema: unknown): NativeDecisionCoreOptions {
         id,
         prompt,
         type,
-        options: translateOptions(
-          options,
-          `${field}.options`,
-          type === "choice" ? 26 : 11,
-        ),
+        options: translateOptions(options, `${field}.options`, type),
       });
     }
   }

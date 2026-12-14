@@ -10,8 +10,8 @@
     "clean": "rm -rf .next"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^4.0.11",
-    "@ai-sdk/react": "^4.0.23",
+    "@ai-sdk/openai": "4.0.129",
+    "@ai-sdk/react": "4.0.195",
     "@browser-ai/core": "*",
     "@browser-ai/transformers-js": "*",
     "@browser-ai/web-llm": "*",
@@ -33,7 +33,7 @@
     "@shikijs/transformers": "^3.8.0",
     "@vercel/blob": "^2.4.0",
     "@wllama/wllama": "3.6.1",
-    "ai": "^7.0.22",
+    "ai": "7.1.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "embla-carousel-react": "^8.6.0",

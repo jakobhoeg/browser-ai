@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "module": "node16",
+    "noEmit": true,
+    "strict": true,
+    "types": ["node", "json-schema"]
+  },
+  "files": ["package-types.cts"]
+}

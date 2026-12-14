@@ -1,8 +1,20 @@
 # @browser-ai/decisions
 
-`getDecisionAvailability(schema)` returns Chrome's native readiness for the supplied questions. Call `createDecisionSession(schema, options)` directly from a user gesture when setup requires activation, such as downloading the model. The session returns decisions keyed by question ID.
+`getDecisionAvailability(schema)` returns Chrome's native readiness for the supplied questions. Call `createDecisionSession(schema, options)` directly from a user gesture when setup requires activation, such as downloading the model. The session returns decisions keyed by question ID. Question IDs and option labels must be well-formed Unicode so Chrome can return them verbatim.
 
 The zero-based `score` contract targets Chrome Beta `160.0.8195.19`. The score ranges from `0` to the number of score options minus one. Chrome `159.0.8154.58` can report `available` and create a session, then return `expectedScore` in the raw result and leave `score` undefined. [Chrome 160 Web IDL](https://github.com/chromium/chromium/blob/160.0.8195.19/third_party/blink/renderer/modules/ai/decision_model.idl#L54-L70) · [Chrome 159 Web IDL](https://github.com/chromium/chromium/blob/159.0.8154.58/third_party/blink/renderer/modules/ai/decision_model.idl#L55-L94)
+
+## AI SDK adapter
+
+Import `getBrowserDecisionModelAvailability` and `createBrowserDecisionModel` from `@browser-ai/decisions/ai-sdk`. Pass your SDK question map to the readiness check before setup. It returns `unavailable`, `downloadable`, `downloading`, or `available`. Call the factory with the same questions directly from a user gesture, then pass the model and equivalent questions to `experimental_decide` from `ai`.
+
+If Chrome's Decisions API is absent, the readiness check returns `unavailable` and the factory rejects with `NotSupportedError`. Readiness reflects Chrome's native model status. Chrome 159 can report `available` while returning the legacy `expectedScore` field. Score decisions through the adapter require the zero-based `score` contract in Chrome 160.
+
+The model accepts one text part and supports Boolean, choice, and score questions with nonblank string instructions. Use string or `null` choice descriptions, ordered string score descriptions, and omitted or `null` Boolean criteria. Create a new model if the questions change.
+
+Call `model.destroy()` when finished. The factory's `signal` controls the session lifetime, and `experimental_decide`'s `abortSignal` cancels one request. Confidence values are available by question ID in `providerMetadata["browser-ai"].confidence`.
+
+The direct entry point can be imported on Node.js 18 or later. The SDK adapter uses `ai@~7.1.0` and its Node.js 22 or later tooling requirement. The `ai` peer dependency is optional for direct API consumers. When `ai` is installed, npm checks that range for the whole package, including projects that import only the root entry point.
 
 ## Verification on December 11, 2026
 

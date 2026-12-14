@@ -1,4 +1,8 @@
-import type { NativeDecisionModel, NativeDecisionSession } from "./native";
+import type {
+  NativeDecisionCoreOptions,
+  NativeDecisionModel,
+  NativeDecisionSession,
+} from "./native";
 import { translateSchema } from "./schema";
 import type {
   CreateDecisionSessionOptions,
@@ -29,12 +33,18 @@ function getDecisionModel(): NativeDecisionModel | undefined {
  * Chrome 159.0.8154.58 can report `available` and create a session whose raw results
  * have `expectedScore` in place of `score`.
  */
-export async function getDecisionAvailability(
+export function getDecisionAvailability(
   schema: DecisionSchema,
+): Promise<DecisionAvailability> {
+  return checkDecisionAvailability(() => translateSchema(schema));
+}
+
+export async function checkDecisionAvailability(
+  readOptions: () => NativeDecisionCoreOptions,
 ): Promise<DecisionAvailability> {
   const model = getDecisionModel();
   if (!model) return "unavailable";
-  return model.availability(translateSchema(schema));
+  return model.availability(readOptions());
 }
 
 /**
@@ -45,6 +55,14 @@ export async function createDecisionSession(
   schema: DecisionSchema,
   options?: CreateDecisionSessionOptions,
 ): Promise<DecisionSession> {
+  return createSessionFromModel(
+    requireDecisionModel(),
+    translateSchema(schema),
+    options,
+  );
+}
+
+export function requireDecisionModel(): NativeDecisionModel {
   const model = getDecisionModel();
   if (!model) {
     throw new DOMException(
@@ -52,8 +70,14 @@ export async function createDecisionSession(
       "NotSupportedError",
     );
   }
+  return model;
+}
 
-  const nativeOptions = translateSchema(schema);
+export async function createSessionFromModel(
+  model: NativeDecisionModel,
+  nativeOptions: NativeDecisionCoreOptions,
+  options?: CreateDecisionSessionOptions,
+): Promise<DecisionSession> {
   const { signal, onDownloadProgress } = options ?? {};
   let removeProgressListener: (() => void) | undefined;
   const monitor =
