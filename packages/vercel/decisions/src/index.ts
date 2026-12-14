@@ -1,3 +1,7 @@
+export {
+  createDecisionSession,
+  getDecisionAvailability,
+} from "./decision-session";
 export type {
   CreateDecisionSessionOptions,
   DecideOptions,
