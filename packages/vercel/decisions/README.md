@@ -42,7 +42,7 @@ The model supports Boolean, choice, and score questions with nonblank string ins
 
 Call `model.destroy()` when finished with a session from `createBrowserDecisionModel`. Its `signal` controls the session lifetime, and `experimental_decide`'s `abortSignal` cancels one request. Confidence values are available by question ID in `providerMetadata["browser-ai"].confidence`.
 
-The direct entry point can be imported on Node.js 18 or later. The SDK adapter uses `ai@~7.1.0` and its Node.js 22 or later tooling requirement. The `ai` peer dependency is optional for direct API consumers. When `ai` is installed, npm checks that range for the whole package, including projects that import only the root entry point.
+Use Node.js 22 or later for the AI SDK dependency versions in this package. The SDK adapter uses `ai@~7.1.0`. The `ai` peer dependency is optional for direct API consumers. When `ai` is installed, npm checks that range for the whole package, including projects that import only the root entry point.
 
 ## Verification on December 11, 2026
 

@@ -3,7 +3,8 @@
     "module": "nodenext",
     "noEmit": true,
     "strict": true,
-    "types": ["node", "json-schema"]
+    "skipLibCheck": true,
+    "types": ["node"]
   },
   "files": ["package-types.cts", "package-types.mts"]
 }

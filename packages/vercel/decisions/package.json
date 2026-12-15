@@ -50,6 +50,9 @@
     "test:package-types": "tsc -p test/tsconfig.package-types.json"
   },
   "license": "Apache-2.0",
+  "dependencies": {
+    "@ai-sdk/provider": "4.0.40"
+  },
   "peerDependencies": {
     "ai": "~7.1.0"
   },
@@ -59,7 +62,6 @@
     }
   },
   "devDependencies": {
-    "@types/json-schema": "^7.0.15",
     "@types/node": "^22.20.8",
     "ai": "7.1.0",
     "tsup": "^8.5.1",

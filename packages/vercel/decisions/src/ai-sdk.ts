@@ -1,7 +1,12 @@
 import type {
-  Experimental_DecisionModel,
-  Experimental_DecisionQuestion,
-} from "ai";
+  Experimental_DecisionModelV4,
+  Experimental_DecisionModelV4Answer,
+  Experimental_DecisionModelV4CallOptions,
+  Experimental_DecisionModelV4Question,
+  Experimental_DecisionModelV4Result,
+  Experimental_DecisionModelV4State,
+  SharedV4Warning,
+} from "@ai-sdk/provider";
 import {
   checkDecisionAvailability,
   createSessionFromModel,
@@ -23,14 +28,9 @@ import type {
   DecisionSession,
 } from "./types";
 
-type SdkDecisionModel = Extract<
-  Experimental_DecisionModel,
-  { doDecide: unknown }
+type SdkQuestions = Readonly<
+  Record<string, Experimental_DecisionModelV4Question>
 >;
-type SdkDecisionOptions = Parameters<SdkDecisionModel["doDecide"]>[0];
-type SdkDecisionResult = Awaited<ReturnType<SdkDecisionModel["doDecide"]>>;
-type SdkDecisionAnswer = SdkDecisionResult["answers"][string];
-type SdkQuestions = Readonly<Record<string, Experimental_DecisionQuestion>>;
 
 function createDecisionModelInfo() {
   return {
@@ -51,7 +51,7 @@ function propertyPath(path: string, key: string): string {
     : `${path}[${JSON.stringify(key)}]`;
 }
 
-function translateState(state: SdkDecisionOptions["state"]): string {
+function translateState(state: Experimental_DecisionModelV4State): string {
   if (!Array.isArray(state) || state.length === 0) {
     throw new TypeError("state must contain at least one text or JSON part");
   }
@@ -221,7 +221,7 @@ function assertMatchingQuestions(
 function translateAnswer(
   question: DecisionQuestion,
   decision: Decision,
-): SdkDecisionAnswer {
+): Experimental_DecisionModelV4Answer {
   const { type, id } = question;
   const { label, probabilities, score } = decision;
   switch (type) {
@@ -243,13 +243,17 @@ async function decideWithSession(
   session: DecisionSession,
   schema: DecisionSchema,
   input: string,
-  { abortSignal, maxOutputTokens, reasoning }: SdkDecisionOptions,
-): Promise<SdkDecisionResult> {
+  {
+    abortSignal,
+    maxOutputTokens,
+    reasoning,
+  }: Experimental_DecisionModelV4CallOptions,
+): Promise<Experimental_DecisionModelV4Result> {
   const decisions = await session.decide(
     input,
     abortSignal === undefined ? undefined : { signal: abortSignal },
   );
-  const answers: [string, SdkDecisionAnswer][] = [];
+  const answers: [string, Experimental_DecisionModelV4Answer][] = [];
   const confidence: [string, number][] = [];
   for (const question of schema.questions) {
     const { id } = question;
@@ -261,7 +265,7 @@ async function decideWithSession(
     confidence.push([id, decision.confidence]);
   }
 
-  const warnings: SdkDecisionResult["warnings"] = [];
+  const warnings: SharedV4Warning[] = [];
   if (maxOutputTokens !== undefined) {
     warnings.push({ type: "unsupported", feature: "maxOutputTokens" });
   }
@@ -284,7 +288,7 @@ export function createBrowserDecision({
   onDownloadProgress: defaultDownloadProgress,
 }: CreateDecisionSessionOptions = {}): (
   options?: CreateDecisionSessionOptions,
-) => SdkDecisionModel {
+) => Experimental_DecisionModelV4 {
   return ({
     signal: modelSignal = defaultSignal,
     onDownloadProgress = defaultDownloadProgress,
@@ -356,7 +360,7 @@ export function getBrowserDecisionModelAvailability(
 export async function createBrowserDecisionModel(
   questions: SdkQuestions,
   options?: CreateDecisionSessionOptions,
-): Promise<SdkDecisionModel & { destroy(): void }> {
+): Promise<Experimental_DecisionModelV4 & { destroy(): void }> {
   const native = requireDecisionModel();
   const schema = translateQuestions(questions);
   const session = await createSessionFromModel(native, schema, options);
