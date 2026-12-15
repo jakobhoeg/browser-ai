@@ -20,15 +20,26 @@ import type {
   DecisionAvailability,
   DecisionQuestion,
   DecisionSchema,
+  DecisionSession,
 } from "./types";
 
 type SdkDecisionModel = Extract<
   Experimental_DecisionModel,
   { doDecide: unknown }
 >;
+type SdkDecisionOptions = Parameters<SdkDecisionModel["doDecide"]>[0];
 type SdkDecisionResult = Awaited<ReturnType<SdkDecisionModel["doDecide"]>>;
 type SdkDecisionAnswer = SdkDecisionResult["answers"][string];
 type SdkQuestions = Readonly<Record<string, Experimental_DecisionQuestion>>;
+
+function createDecisionModelInfo() {
+  return {
+    specificationVersion: "v4",
+    provider: "browser-ai",
+    modelId: "chrome-decisions",
+    supportedQuestionTypes: ["boolean", "choice", "score"],
+  } as const;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -38,6 +49,32 @@ function propertyPath(path: string, key: string): string {
   return /^[A-Za-z_$][\w$]*$/.test(key)
     ? `${path}.${key}`
     : `${path}[${JSON.stringify(key)}]`;
+}
+
+function translateState(state: SdkDecisionOptions["state"]): string {
+  if (!Array.isArray(state) || state.length === 0) {
+    throw new TypeError("state must contain at least one text or JSON part");
+  }
+
+  const parts: string[] = [];
+  for (const [index, part] of state.entries()) {
+    if (part?.type === "text" && typeof part.text === "string") {
+      parts.push(part.text);
+    } else if (part?.type === "json") {
+      const json = JSON.stringify(part.value);
+      if (json === undefined) {
+        throw new TypeError(`state[${index}] must contain a JSON value`);
+      }
+      parts.push(json);
+    } else if (part?.type === "file") {
+      throw new TypeError(
+        `state[${index}] is a file part. Chrome's DecisionModel accepts only text input.`,
+      );
+    } else {
+      throw new TypeError(`state[${index}] must be a text or JSON part`);
+    }
+  }
+  return requireNonblankString(parts.join("\n\n"), "state after conversion");
 }
 
 function translateQuestions(questions: SdkQuestions): DecisionSchema {
@@ -202,6 +239,104 @@ function translateAnswer(
   }
 }
 
+async function decideWithSession(
+  session: DecisionSession,
+  schema: DecisionSchema,
+  input: string,
+  { abortSignal, maxOutputTokens, reasoning }: SdkDecisionOptions,
+): Promise<SdkDecisionResult> {
+  const decisions = await session.decide(
+    input,
+    abortSignal === undefined ? undefined : { signal: abortSignal },
+  );
+  const answers: [string, SdkDecisionAnswer][] = [];
+  const confidence: [string, number][] = [];
+  for (const question of schema.questions) {
+    const { id } = question;
+    if (!Object.prototype.hasOwnProperty.call(decisions, id)) {
+      throw new Error(`Chrome returned no decision for question "${id}"`);
+    }
+    const decision = decisions[id];
+    answers.push([id, translateAnswer(question, decision)]);
+    confidence.push([id, decision.confidence]);
+  }
+
+  const warnings: SdkDecisionResult["warnings"] = [];
+  if (maxOutputTokens !== undefined) {
+    warnings.push({ type: "unsupported", feature: "maxOutputTokens" });
+  }
+  if (reasoning !== undefined) {
+    warnings.push({ type: "unsupported", feature: "reasoning" });
+  }
+
+  return {
+    answers: Object.fromEntries(answers),
+    providerMetadata: {
+      "browser-ai": { confidence: Object.fromEntries(confidence) },
+    },
+    warnings,
+  };
+}
+
+/** Creates a provider that opens and closes a Chrome session for each decision. */
+export function createBrowserDecision({
+  signal: defaultSignal,
+  onDownloadProgress: defaultDownloadProgress,
+}: CreateDecisionSessionOptions = {}): (
+  options?: CreateDecisionSessionOptions,
+) => SdkDecisionModel {
+  return ({
+    signal: modelSignal = defaultSignal,
+    onDownloadProgress = defaultDownloadProgress,
+  } = {}) => ({
+    ...createDecisionModelInfo(),
+    async doDecide(options) {
+      const native = requireDecisionModel();
+      const input = translateState(options.state);
+      const schema = translateQuestions(options.questions);
+      const { abortSignal } = options;
+      const signal =
+        modelSignal && abortSignal
+          ? AbortSignal.any([modelSignal, abortSignal])
+          : (modelSignal ?? abortSignal);
+      let session: DecisionSession | undefined;
+      try {
+        signal?.throwIfAborted();
+        session = await createSessionFromModel(native, schema, {
+          onDownloadProgress,
+          signal,
+        });
+        const result = await decideWithSession(session, schema, input, {
+          ...options,
+          abortSignal: signal,
+        });
+        signal?.throwIfAborted();
+        return result;
+      } catch (error) {
+        const modelAbortReason: unknown = modelSignal?.reason;
+        if (
+          signal?.reason === modelAbortReason &&
+          modelAbortReason instanceof Error &&
+          "isRetryable" in modelAbortReason &&
+          modelAbortReason.isRetryable === true
+        ) {
+          // The SDK's retry loop only observes the request signal.
+          throw Object.assign(
+            new DOMException("The browser decision was aborted.", "AbortError"),
+            { cause: modelAbortReason },
+          );
+        }
+        throw error;
+      } finally {
+        session?.destroy();
+      }
+    },
+  });
+}
+
+/** The default provider. Pass `browserDecision()` to `experimental_decide`. */
+export const browserDecision = createBrowserDecision();
+
 /**
  * Reports Chrome's native readiness for the SDK questions without creating a
  * session. Chrome 159 can report `available` while still using the legacy
@@ -214,8 +349,9 @@ export function getBrowserDecisionModelAvailability(
 }
 
 /**
- * Creates a text-only decision model. Call from a user gesture when Chrome
- * needs to download the model. Use the same questions with experimental_decide.
+ * Creates a decision model that translates text and JSON state to native text.
+ * Call from a user gesture when Chrome needs to download the model. Use the
+ * same questions with experimental_decide.
  */
 export async function createBrowserDecisionModel(
   questions: SdkQuestions,
@@ -226,55 +362,11 @@ export async function createBrowserDecisionModel(
   const session = await createSessionFromModel(native, schema, options);
 
   return {
-    specificationVersion: "v4",
-    provider: "browser-ai",
-    modelId: "chrome-decisions",
-    supportedQuestionTypes: ["boolean", "choice", "score"],
-    async doDecide({
-      state,
-      questions,
-      abortSignal,
-      maxOutputTokens,
-      reasoning,
-    }) {
-      const part =
-        Array.isArray(state) && state.length === 1 ? state[0] : undefined;
-      if (part?.type !== "text" || typeof part.text !== "string") {
-        throw new TypeError("state must contain exactly one text part");
-      }
-      assertMatchingQuestions(schema, translateQuestions(questions));
-
-      const decisions = await session.decide(
-        part.text,
-        abortSignal === undefined ? undefined : { signal: abortSignal },
-      );
-      const answers: [string, SdkDecisionAnswer][] = [];
-      const confidence: [string, number][] = [];
-      for (const question of schema.questions) {
-        const { id } = question;
-        if (!Object.prototype.hasOwnProperty.call(decisions, id)) {
-          throw new Error(`Chrome returned no decision for question "${id}"`);
-        }
-        const decision = decisions[id];
-        answers.push([id, translateAnswer(question, decision)]);
-        confidence.push([id, decision.confidence]);
-      }
-
-      const warnings: SdkDecisionResult["warnings"] = [];
-      if (maxOutputTokens !== undefined) {
-        warnings.push({ type: "unsupported", feature: "maxOutputTokens" });
-      }
-      if (reasoning !== undefined) {
-        warnings.push({ type: "unsupported", feature: "reasoning" });
-      }
-
-      return {
-        answers: Object.fromEntries(answers),
-        providerMetadata: {
-          "browser-ai": { confidence: Object.fromEntries(confidence) },
-        },
-        warnings,
-      };
+    ...createDecisionModelInfo(),
+    async doDecide(options) {
+      const input = translateState(options.state);
+      assertMatchingQuestions(schema, translateQuestions(options.questions));
+      return decideWithSession(session, schema, input, options);
     },
     destroy() {
       session.destroy();

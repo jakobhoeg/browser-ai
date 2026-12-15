@@ -1,6 +1,12 @@
-import { experimental_decide, type Experimental_DecisionQuestion } from "ai";
+import {
+  APICallError,
+  experimental_decide,
+  type Experimental_DecisionQuestion,
+} from "ai";
 import { afterEach, expect, expectTypeOf, test, vi } from "vitest";
 import {
+  browserDecision,
+  createBrowserDecision,
   createBrowserDecisionModel,
   getBrowserDecisionModelAvailability,
 } from "../src/ai-sdk";
@@ -63,6 +69,200 @@ function stubDecisionModel() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+test.each([
+  { state: "", kind: "empty text" },
+  {
+    state: [
+      { type: "text", text: " \t" },
+      { type: "text", text: "\n" },
+    ],
+    kind: "whitespace-only parts",
+  },
+] as const)(
+  "rejects $kind before creating a native session",
+  async ({ state }) => {
+    const { native } = stubDecisionModel();
+
+    await expect(
+      experimental_decide({ model: browserDecision(), state, questions }),
+    ).rejects.toThrow("state after conversion must be a nonblank string");
+    expect(native.create).not.toHaveBeenCalled();
+  },
+);
+
+test("gives each shortcut and reusable model its own supported question types", async () => {
+  stubDecisionModel();
+  const models = [
+    browserDecision(),
+    browserDecision(),
+    await createBrowserDecisionModel(questions),
+    await createBrowserDecisionModel(questions),
+  ];
+
+  const questionTypeArrays = models.map(
+    (model) => model.supportedQuestionTypes,
+  );
+  expect(new Set(questionTypeArrays).size).toBe(models.length);
+});
+
+test("creates and releases a session for the questions on each SDK call", async () => {
+  const { native, session } = stubDecisionModel();
+  const laterSession = {
+    ...session,
+    decide: vi.fn<DecisionModel["decide"]>().mockResolvedValue({
+      blocked: { ...nativeResult.customer_blocked, id: "blocked" },
+    }),
+    destroy: vi.fn<DecisionModel["destroy"]>(),
+  };
+  native.create
+    .mockResolvedValueOnce(session)
+    .mockResolvedValueOnce(laterSession);
+  const model = browserDecision();
+  expect(native.create).not.toHaveBeenCalled();
+
+  const first = await experimental_decide({
+    model,
+    state: supportTicketInput,
+    questions,
+  });
+  const second = await experimental_decide({
+    model,
+    state: { ticket: supportTicketInput },
+    questions: { blocked: questions.customer_blocked },
+  });
+
+  expect(first.answers.customer_blocked.probability).toBe(0.2);
+  expect(second.answers).toEqual({
+    blocked: { type: "boolean", probability: 0.2 },
+  });
+  expect(native.create).toHaveBeenNthCalledWith(2, {
+    questions: [{ ...supportTicketSchema.questions[0], id: "blocked" }],
+  });
+  expect(laterSession.decide).toHaveBeenCalledExactlyOnceWith(
+    JSON.stringify({ ticket: supportTicketInput }),
+  );
+  expect(session.destroy).toHaveBeenCalledTimes(1);
+  expect(laterSession.destroy).toHaveBeenCalledTimes(1);
+});
+
+test("uses the model's download callback and request signal, then releases the session on failure", async () => {
+  const { native, session } = stubDecisionModel();
+  const signal = new AbortController().signal;
+  const onDownloadProgress = vi.fn();
+  const defaultDownloadProgress = vi.fn();
+  const event = Object.assign(new Event("downloadprogress"), {
+    loaded: 1,
+    total: 1,
+  });
+  const error = new Error("Decision failed");
+  native.create.mockImplementation(async ({ monitor }) => {
+    const target = Object.assign(new EventTarget(), {
+      ondownloadprogress: null,
+    });
+    monitor?.(target);
+    target.dispatchEvent(event);
+    return session;
+  });
+  session.decide.mockRejectedValueOnce(error);
+  const provider = createBrowserDecision({
+    onDownloadProgress: defaultDownloadProgress,
+  });
+
+  await expect(
+    experimental_decide({
+      model: provider({ onDownloadProgress }),
+      state: supportTicketInput,
+      questions,
+      abortSignal: signal,
+    }),
+  ).rejects.toBe(error);
+
+  expect(native.create).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ signal }),
+  );
+  expect(onDownloadProgress).toHaveBeenCalledExactlyOnceWith(event);
+  expect(defaultDownloadProgress).not.toHaveBeenCalled();
+  expect(session.decide).toHaveBeenCalledExactlyOnceWith(supportTicketInput, {
+    signal,
+  });
+  expect(session.destroy).toHaveBeenCalledTimes(1);
+});
+
+test.each(["model", "request"] as const)(
+  "cancels and releases the session when the %s signal aborts",
+  async (source) => {
+    const { native, session } = stubDecisionModel();
+    const controllers = {
+      model: new AbortController(),
+      request: new AbortController(),
+    };
+    session.decide.mockImplementationOnce(
+      (_, options) =>
+        new Promise((_, reject) => {
+          const signal = options?.signal;
+          signal?.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          });
+        }),
+    );
+
+    const pending = experimental_decide({
+      model: browserDecision({ signal: controllers.model.signal }),
+      state: supportTicketInput,
+      questions,
+      abortSignal: controllers.request.signal,
+    });
+    await vi.waitFor(() => expect(session.decide).toHaveBeenCalledTimes(1));
+
+    const signal = native.create.mock.calls[0][0].signal;
+    expect(signal).toBe(session.decide.mock.calls[0][1]?.signal);
+    const reason = new DOMException("Cancelled the decision", "AbortError");
+    const rejected = expect(pending).rejects.toBe(reason);
+    controllers[source].abort(reason);
+    await rejected;
+    expect(signal?.aborted).toBe(true);
+    expect(session.destroy).toHaveBeenCalledTimes(1);
+  },
+);
+
+test.each(["before creation", "during creation", "during inference"] as const)(
+  "does not retry a model-level abort with a retryable reason %s",
+  async (phase) => {
+    const { native, session } = stubDecisionModel();
+    const controller = new AbortController();
+    const reason = new APICallError({
+      message: "Cancelled with an API error",
+      url: "https://example.test/decide",
+      requestBodyValues: {},
+      isRetryable: true,
+    });
+    const abort = async () => {
+      controller.abort(reason);
+      throw reason;
+    };
+    if (phase === "before creation") controller.abort(reason);
+    if (phase === "during creation")
+      native.create.mockImplementationOnce(abort);
+    if (phase === "during inference")
+      session.decide.mockImplementationOnce(abort);
+
+    await expect(
+      experimental_decide({
+        model: browserDecision({ signal: controller.signal }),
+        state: supportTicketInput,
+        questions,
+        maxRetries: 1,
+      }),
+    ).rejects.toMatchObject({ name: "AbortError", cause: reason });
+    expect(native.create).toHaveBeenCalledTimes(
+      phase === "before creation" ? 0 : 1,
+    );
+    expect(session.destroy).toHaveBeenCalledTimes(
+      phase === "during inference" ? 1 : 0,
+    );
+  },
+);
 
 test.each([
   { context: "no window", browser: undefined },
@@ -515,21 +715,59 @@ test("rejects a score rubric with an inherited level before calling Chrome", asy
 });
 
 test.each([
-  { state: { ticket: supportTicketInput } },
+  {
+    state: { ticket: supportTicketInput },
+    input: JSON.stringify({ ticket: supportTicketInput }),
+  },
   {
     state: [
       { type: "text", text: supportTicketInput },
       { type: "text", text: "Extra" },
     ],
+    input: `${supportTicketInput}\n\nExtra`,
+  },
+  {
+    state: [
+      { type: "text", text: "Before" },
+      { type: "json", value: { count: 0, blocked: false } },
+      { type: "text", text: "After" },
+    ],
+    input: 'Before\n\n{"count":0,"blocked":false}\n\nAfter',
   },
 ] as const)(
-  "rejects state that does not contain a single text part",
-  async ({ state }) => {
+  "translates text and JSON state into native text",
+  async ({ state, input }) => {
+    const { session } = stubDecisionModel();
+    const model = await createBrowserDecisionModel(questions);
+
+    await experimental_decide({ model, state, questions });
+
+    expect(session.decide).toHaveBeenCalledExactlyOnceWith(input);
+  },
+);
+
+test.each([
+  { state: [], error: "state must contain at least one text or JSON part" },
+  {
+    state: [
+      { type: "text", text: "Inspect this package for damage." },
+      { type: "json", value: { product: "glass vase" } },
+      {
+        type: "file",
+        mediaType: "image/png",
+        data: new Uint8Array([137, 80, 78, 71]),
+      },
+    ],
+    error: "state[2] is a file part",
+  },
+] as const)(
+  "rejects unsupported state before calling the native model ($error)",
+  async ({ state, error }) => {
     const { session } = stubDecisionModel();
     const model = await createBrowserDecisionModel(questions);
     await expect(
       experimental_decide({ model, state, questions }),
-    ).rejects.toThrow("state");
+    ).rejects.toThrow(error);
     expect(session.decide).not.toHaveBeenCalled();
   },
 );

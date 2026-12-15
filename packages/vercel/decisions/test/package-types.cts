@@ -1,4 +1,6 @@
 import {
+  browserDecision,
+  createBrowserDecision,
   createBrowserDecisionModel,
   getBrowserDecisionModelAvailability,
 } from "@browser-ai/decisions/ai-sdk";
@@ -18,6 +20,12 @@ const availability: Promise<
 > = getBrowserDecisionModelAvailability(questions);
 
 void availability;
+void browserDecision();
+void browserDecision({ signal: new AbortController().signal });
+void adapter.browserDecision();
+void createBrowserDecision({
+  onDownloadProgress: (event) => void event.loaded,
+})();
 void createBrowserDecisionModel(questions);
 void adapter.getBrowserDecisionModelAvailability(questions);
 

@@ -10,13 +10,37 @@ In TypeScript, add `import type {} from "@browser-ai/decisions/native"` to use C
 
 ## AI SDK adapter
 
-Import `getBrowserDecisionModelAvailability` and `createBrowserDecisionModel` from `@browser-ai/decisions/ai-sdk`. Pass your SDK question map to the readiness check before setup. It returns `unavailable`, `downloadable`, `downloading`, or `available`. Call the factory with the same questions directly from a user gesture, then pass the model and equivalent questions to `experimental_decide` from `ai`.
+In a Chrome page with the model available, pass `browserDecision()` to `experimental_decide`. The adapter creates and closes a native session for each request using the questions you pass to the SDK.
+
+```ts
+import { experimental_decide } from "ai";
+import { browserDecision } from "@browser-ai/decisions/ai-sdk";
+
+const result = await experimental_decide({
+  model: browserDecision(),
+  state: "The inspector found a crack along the rim of the vase.",
+  questions: {
+    damaged: {
+      type: "boolean",
+      instructions: "Did the inspector report damage to the product?",
+    },
+  },
+});
+
+console.log(result.answers.damaged.probability);
+```
+
+`browserDecision` is the default provider returned by `createBrowserDecision()`. Use `browserDecision({ onDownloadProgress, signal })` to configure the model. You can also set defaults with `createBrowserDecision(options)` and override them on a model with `provider(options)`. Both the model's `signal` and the SDK call's `abortSignal` can cancel the request, including session creation. If the model signal's reason is a retryable SDK error, the adapter returns an `AbortError` with that reason as its `cause`.
+
+To check readiness, call `getBrowserDecisionModelAvailability(questions)`. It returns `unavailable`, `downloadable`, `downloading`, or `available`. When Chrome needs a user gesture for first-time setup, call `createBrowserDecisionModel(questions, options)` directly in that gesture. This factory also lets you reuse a session across requests with the same questions.
 
 If Chrome's Decisions API is absent, the readiness check returns `unavailable` and the factory rejects with `NotSupportedError`. Readiness reflects Chrome's native model status. Chrome 159 can report `available` while returning the legacy `expectedScore` field. Score decisions through the adapter require the zero-based `score` contract in Chrome 160.
 
-The model accepts one text part and supports Boolean, choice, and score questions with nonblank string instructions. Use string or `null` choice descriptions, ordered string score descriptions, and omitted or `null` Boolean criteria. Create a new model if the questions change.
+The adapter accepts plain text, a JSON object, or an ordered array of text and JSON parts. It serializes JSON as text and joins parts with a blank line before passing them to Chrome. The combined text must contain at least one non-whitespace character. File parts, including images, are rejected because Chrome's native `DecisionModel` takes text input.
 
-Call `model.destroy()` when finished. The factory's `signal` controls the session lifetime, and `experimental_decide`'s `abortSignal` cancels one request. Confidence values are available by question ID in `providerMetadata["browser-ai"].confidence`.
+The model supports Boolean, choice, and score questions with nonblank string instructions. Use string or `null` choice descriptions, ordered string score descriptions, and omitted or `null` Boolean criteria. With `createBrowserDecisionModel`, create a new model if the questions change.
+
+Call `model.destroy()` when finished with a session from `createBrowserDecisionModel`. Its `signal` controls the session lifetime, and `experimental_decide`'s `abortSignal` cancels one request. Confidence values are available by question ID in `providerMetadata["browser-ai"].confidence`.
 
 The direct entry point can be imported on Node.js 18 or later. The SDK adapter uses `ai@~7.1.0` and its Node.js 22 or later tooling requirement. The `ai` peer dependency is optional for direct API consumers. When `ai` is installed, npm checks that range for the whole package, including projects that import only the root entry point.
 
