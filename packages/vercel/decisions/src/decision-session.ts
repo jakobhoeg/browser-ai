@@ -1,21 +1,16 @@
-import type {
-  NativeDecisionCoreOptions,
-  NativeDecisionModel,
-  NativeDecisionSession,
-} from "./native";
+import type {} from "./native";
 import { translateSchema } from "./schema";
 import type {
   CreateDecisionSessionOptions,
   DecisionAvailability,
+  DecisionResult,
   DecisionSchema,
   DecisionSession,
 } from "./types";
 
-function getDecisionModel(): NativeDecisionModel | undefined {
+function getDecisionModel(): typeof DecisionModel | undefined {
   if (typeof window === "undefined") return undefined;
-  const model = (
-    window as Window & { DecisionModel?: NativeDecisionModel & Function }
-  ).DecisionModel;
+  const model = window.DecisionModel;
 
   // A named page element can also appear as window.DecisionModel.
   if (
@@ -40,7 +35,7 @@ export function getDecisionAvailability(
 }
 
 export async function checkDecisionAvailability(
-  readOptions: () => NativeDecisionCoreOptions,
+  readOptions: () => DecisionModelCreateCoreOptions,
 ): Promise<DecisionAvailability> {
   const model = getDecisionModel();
   if (!model) return "unavailable";
@@ -62,7 +57,7 @@ export async function createDecisionSession(
   );
 }
 
-export function requireDecisionModel(): NativeDecisionModel {
+export function requireDecisionModel(): typeof DecisionModel {
   const model = getDecisionModel();
   if (!model) {
     throw new DOMException(
@@ -74,23 +69,22 @@ export function requireDecisionModel(): NativeDecisionModel {
 }
 
 export async function createSessionFromModel(
-  model: NativeDecisionModel,
-  nativeOptions: NativeDecisionCoreOptions,
+  model: typeof DecisionModel,
+  nativeOptions: DecisionModelCreateCoreOptions,
   options?: CreateDecisionSessionOptions,
 ): Promise<DecisionSession> {
   const { signal, onDownloadProgress } = options ?? {};
   let removeProgressListener: (() => void) | undefined;
-  const monitor =
+  const monitor: DecisionModelCreateOptions["monitor"] =
     onDownloadProgress &&
-    ((target: EventTarget) => {
-      const listener = (event: Event) =>
-        onDownloadProgress(event as ProgressEvent);
+    ((target) => {
+      const listener = (event: ProgressEvent) => onDownloadProgress(event);
       target.addEventListener("downloadprogress", listener);
       removeProgressListener = () =>
         target.removeEventListener("downloadprogress", listener);
     });
 
-  let nativeSession: NativeDecisionSession;
+  let nativeSession: DecisionModel;
   try {
     nativeSession = await model.create({
       ...nativeOptions,
@@ -107,9 +101,12 @@ export async function createSessionFromModel(
         throw new TypeError("text must be a string");
       }
       const signal = options?.signal;
-      return signal === undefined
-        ? nativeSession.decide(text)
-        : nativeSession.decide(text, { signal });
+      // Chromium fills every result field except score, which depends on the question.
+      return (
+        signal === undefined
+          ? nativeSession.decide(text)
+          : nativeSession.decide(text, { signal })
+      ) as Promise<DecisionResult>;
     },
     destroy() {
       nativeSession.destroy();

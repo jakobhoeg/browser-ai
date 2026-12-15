@@ -21,6 +21,9 @@
         "default": "./dist/index.js"
       }
     },
+    "./native": {
+      "types": "./src/native.d.ts"
+    },
     "./ai-sdk": {
       "import": {
         "types": "./dist/ai-sdk.d.mts",
@@ -34,6 +37,7 @@
   },
   "files": [
     "dist/**/*",
+    "src/native.d.ts",
     "types/ai-sdk.d.cts"
   ],
   "sideEffects": false,

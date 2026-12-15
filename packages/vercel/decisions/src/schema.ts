@@ -1,5 +1,4 @@
-import type { NativeDecisionCoreOptions } from "./native";
-import type { DecisionOption } from "./types";
+import type {} from "./native";
 
 export const questionCountRange = [1, 16] as const;
 export const optionCountRanges = {
@@ -39,7 +38,7 @@ function translateOptions(
   options: unknown,
   field: string,
   type: keyof typeof optionCountRanges,
-): DecisionOption[] {
+): DecisionModelOption[] {
   const range = optionCountRanges[type];
   const invalidOptions = `${field} must be an array of ${range.join("–")} options`;
   if (!Array.isArray(options)) {
@@ -51,7 +50,7 @@ function translateOptions(
   }
 
   const labels = new Set<string>();
-  const nativeOptions: DecisionOption[] = [];
+  const nativeOptions: DecisionModelOption[] = [];
   for (let index = 0; index < optionCount; index++) {
     const optionField = `${field}[${index}]`;
     const option: unknown = Object.prototype.hasOwnProperty.call(options, index)
@@ -82,7 +81,9 @@ function translateOptions(
   return nativeOptions;
 }
 
-export function translateSchema(schema: unknown): NativeDecisionCoreOptions {
+export function translateSchema(
+  schema: unknown,
+): DecisionModelCreateCoreOptions {
   const questions = isObject(schema) ? schema.questions : undefined;
   const invalidQuestions = `questions must be an array of ${questionCountRange.join("–")} questions`;
   if (!Array.isArray(questions)) {
@@ -94,7 +95,7 @@ export function translateSchema(schema: unknown): NativeDecisionCoreOptions {
   }
 
   const ids = new Set<string>();
-  const nativeQuestions: NativeDecisionCoreOptions["questions"][number][] = [];
+  const nativeQuestions: DecisionModelQuestion[] = [];
   for (let index = 0; index < questionCount; index++) {
     const field = `questions[${index}]`;
     const question: unknown = Object.prototype.hasOwnProperty.call(

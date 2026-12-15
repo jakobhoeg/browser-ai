@@ -4,6 +4,10 @@
 
 The zero-based `score` contract targets Chrome Beta `160.0.8195.19`. The score ranges from `0` to the number of score options minus one. Chrome `159.0.8154.58` can report `available` and create a session, then return `expectedScore` in the raw result and leave `score` undefined. [Chrome 160 Web IDL](https://github.com/chromium/chromium/blob/160.0.8195.19/third_party/blink/renderer/modules/ai/decision_model.idl#L54-L70) · [Chrome 159 Web IDL](https://github.com/chromium/chromium/blob/159.0.8154.58/third_party/blink/renderer/modules/ai/decision_model.idl#L55-L94)
 
+## Native Chrome types
+
+In TypeScript, add `import type {} from "@browser-ai/decisions/native"` to use Chrome's global `DecisionModel` directly. The declarations follow the Chrome 160 Web IDL and can be used alongside `@types/dom-chromium-ai`. Check `typeof DecisionModel === "function"` before calling the API.
+
 ## AI SDK adapter
 
 Import `getBrowserDecisionModelAvailability` and `createBrowserDecisionModel` from `@browser-ai/decisions/ai-sdk`. Pass your SDK question map to the readiness check before setup. It returns `unavailable`, `downloadable`, `downloading`, or `available`. Call the factory with the same questions directly from a user gesture, then pass the model and equivalent questions to `experimental_decide` from `ai`.

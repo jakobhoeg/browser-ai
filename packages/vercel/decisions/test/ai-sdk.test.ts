@@ -4,7 +4,6 @@ import {
   createBrowserDecisionModel,
   getBrowserDecisionModelAvailability,
 } from "../src/ai-sdk";
-import type { NativeDecisionModel, NativeDecisionSession } from "../src/native";
 import {
   supportTicketInput,
   supportTicketNativeResult,
@@ -49,14 +48,15 @@ const nativeResult = {
 
 function stubDecisionModel() {
   const session = {
-    decide: vi
-      .fn<NativeDecisionSession["decide"]>()
-      .mockResolvedValue(nativeResult),
-    destroy: vi.fn<NativeDecisionSession["destroy"]>(),
-  };
+    decide: vi.fn<DecisionModel["decide"]>().mockResolvedValue(nativeResult),
+    destroy: vi.fn<DecisionModel["destroy"]>(),
+    preference: "auto",
+  } satisfies DecisionModel;
   const native = Object.assign(class DecisionModel {}, {
-    availability: vi.fn<NativeDecisionModel["availability"]>(),
-    create: vi.fn<NativeDecisionModel["create"]>().mockResolvedValue(session),
+    availability: vi.fn<typeof DecisionModel.availability>(),
+    create: vi
+      .fn<(options: DecisionModelCreateOptions) => Promise<DecisionModel>>()
+      .mockResolvedValue(session),
   });
   vi.stubGlobal("window", { DecisionModel: native });
   return { native, session };
@@ -225,7 +225,9 @@ test("starts native creation immediately with ordered questions, progress, and a
     }),
   );
   native.create.mockImplementation(async ({ monitor }) => {
-    const target = new EventTarget();
+    const target = Object.assign(new EventTarget(), {
+      ondownloadprogress: null,
+    });
     monitor?.(target);
     for (const event of progressEvents) target.dispatchEvent(event);
     return session;

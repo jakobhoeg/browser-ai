@@ -1,7 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createDecisionSession, getDecisionAvailability } from "../src/index";
 import type { DecisionResult, DecisionSchema } from "../src/index";
-import type { NativeDecisionModel, NativeDecisionSession } from "../src/native";
 import {
   supportTicketInput,
   supportTicketNativeResult,
@@ -11,15 +10,18 @@ import {
 function stubDecisionModel() {
   const session = {
     decide: vi
-      .fn<NativeDecisionSession["decide"]>()
+      .fn<DecisionModel["decide"]>()
       .mockResolvedValue(supportTicketNativeResult),
-    destroy: vi.fn<NativeDecisionSession["destroy"]>(),
-  };
+    destroy: vi.fn<DecisionModel["destroy"]>(),
+    preference: "auto",
+  } satisfies DecisionModel;
   const model = Object.assign(class DecisionModel {}, {
     availability: vi
-      .fn<NativeDecisionModel["availability"]>()
+      .fn<typeof DecisionModel.availability>()
       .mockResolvedValue("available"),
-    create: vi.fn<NativeDecisionModel["create"]>().mockResolvedValue(session),
+    create: vi
+      .fn<(options: DecisionModelCreateOptions) => Promise<DecisionModel>>()
+      .mockResolvedValue(session),
   });
   vi.stubGlobal("window", { DecisionModel: model });
   return { model, session };
@@ -157,12 +159,14 @@ test("creates on the same turn and translates equivalent fresh payloads", async 
   const checked = model.availability.mock.calls[0][0];
   expect(created).toStrictEqual(expected);
   expect(checked).toStrictEqual(expected);
+  const createdQuestions = created.questions!;
+  const checkedQuestions = checked!.questions!;
   expect(
-    new Set([created.questions, checked.questions, schema.questions]).size,
+    new Set([createdQuestions, checkedQuestions, schema.questions]).size,
   ).toBe(3);
   schema.questions.forEach((original, index) => {
-    const createdQuestion = created.questions[index];
-    const checkedQuestion = checked.questions[index];
+    const createdQuestion = createdQuestions[index];
+    const checkedQuestion = checkedQuestions[index];
     expect(new Set([createdQuestion, checkedQuestion, original]).size).toBe(3);
     if (original.type !== "boolean") {
       const createdOptions = createdQuestion.options!;
@@ -494,8 +498,10 @@ test.each([
     const { model, session } = stubDecisionModel();
     const controller = new AbortController();
     const signal = setup === "with a signal" ? controller.signal : undefined;
-    const creation = deferred<NativeDecisionSession>();
-    const target = new EventTarget();
+    const creation = deferred<DecisionModel>();
+    const target = Object.assign(new EventTarget(), {
+      ondownloadprogress: null,
+    });
     const addListener = vi.spyOn(target, "addEventListener");
     const removeListener = vi.spyOn(target, "removeEventListener");
     const onDownloadProgress = vi.fn();
@@ -561,10 +567,12 @@ test("cleans up progress independently for overlapping session creations", async
   const { model, session } = stubDecisionModel();
 
   const startCreation = () => {
-    const target = new EventTarget();
+    const target = Object.assign(new EventTarget(), {
+      ondownloadprogress: null,
+    });
     const removeListener = vi.spyOn(target, "removeEventListener");
     const onDownloadProgress = vi.fn();
-    const creation = deferred<NativeDecisionSession>();
+    const creation = deferred<DecisionModel>();
     model.create.mockImplementationOnce(({ monitor }) => {
       monitor?.(target);
       return creation.promise;
@@ -660,13 +668,11 @@ test("validates text type and delegates empty strings to Chrome", async () => {
 
 test("invokes decide and destroy with the native session as their receiver", async () => {
   const { session } = stubDecisionModel();
-  session.decide.mockImplementation(async function (
-    this: NativeDecisionSession,
-  ) {
+  session.decide.mockImplementation(async function (this: DecisionModel) {
     expect(this).toBe(session);
     return supportTicketNativeResult;
   });
-  session.destroy.mockImplementation(function (this: NativeDecisionSession) {
+  session.destroy.mockImplementation(function (this: DecisionModel) {
     expect(this).toBe(session);
   });
 
@@ -751,7 +757,9 @@ test.each(["creation signal", "destroy()"])(
     session.decide.mockImplementation(() =>
       closed ? Promise.reject(destroyed) : call.promise,
     );
-    session.destroy.mockImplementation(() => close(interrupted));
+    session.destroy.mockImplementation(() => {
+      close(interrupted);
+    });
 
     const wrapped = await createDecisionSession(supportTicketSchema, {
       signal: controller.signal,

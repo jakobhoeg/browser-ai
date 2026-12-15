@@ -1,5 +1,5 @@
 import type { DecisionSchema } from "../../src/index";
-import type { NativeDecisionSession } from "../../src/native";
+import type {} from "../../src/native";
 
 export const supportTicketInput =
   "Customers can’t sign in after the latest deployment";
@@ -50,4 +50,4 @@ export const supportTicketNativeResult = {
     confidence: 0.75,
     score: 1.7,
   },
-} satisfies Awaited<ReturnType<NativeDecisionSession["decide"]>>;
+} satisfies DecisionModelResult;
