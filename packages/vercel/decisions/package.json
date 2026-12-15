@@ -30,15 +30,14 @@
         "default": "./dist/ai-sdk.mjs"
       },
       "require": {
-        "types": "./types/ai-sdk.d.cts",
+        "types": "./dist/ai-sdk.d.ts",
         "default": "./dist/ai-sdk.js"
       }
     }
   },
   "files": [
     "dist/**/*",
-    "src/native.d.ts",
-    "types/ai-sdk.d.cts"
+    "src/native.d.ts"
   ],
   "sideEffects": false,
   "scripts": {
