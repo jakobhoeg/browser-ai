@@ -2,7 +2,6 @@ import type {
   Experimental_DecisionModelV4,
   Experimental_DecisionModelV4Answer,
   Experimental_DecisionModelV4CallOptions,
-  Experimental_DecisionModelV4Question,
   Experimental_DecisionModelV4Result,
   Experimental_DecisionModelV4State,
   SharedV4Warning,
@@ -27,10 +26,6 @@ import type {
   DecisionSchema,
   DecisionSession,
 } from "./types";
-
-type SdkQuestions = Readonly<
-  Record<string, Experimental_DecisionModelV4Question>
->;
 
 function createDecisionModelInfo() {
   return {
@@ -77,7 +72,9 @@ function translateState(state: Experimental_DecisionModelV4State): string {
   return requireNonblankString(parts.join("\n\n"), "state after conversion");
 }
 
-function translateQuestions(questions: SdkQuestions): DecisionSchema {
+function translateQuestions(
+  questions: Experimental_DecisionModelV4CallOptions["questions"],
+): DecisionSchema {
   if (!isRecord(questions)) {
     throw new TypeError("questions must be a question map");
   }
@@ -347,7 +344,7 @@ export const browserDecision = createBrowserDecision();
  * `expectedScore` field. The adapter targets Chrome 160 for score questions.
  */
 export function getBrowserDecisionModelAvailability(
-  questions: SdkQuestions,
+  questions: Experimental_DecisionModelV4CallOptions["questions"],
 ): Promise<DecisionAvailability> {
   return checkDecisionAvailability(() => translateQuestions(questions));
 }
@@ -358,7 +355,7 @@ export function getBrowserDecisionModelAvailability(
  * same questions with experimental_decide.
  */
 export async function createBrowserDecisionModel(
-  questions: SdkQuestions,
+  questions: Experimental_DecisionModelV4CallOptions["questions"],
   options?: CreateDecisionSessionOptions,
 ): Promise<Experimental_DecisionModelV4 & { destroy(): void }> {
   const native = requireDecisionModel();
