@@ -1,3 +1,4 @@
+export { browserDecision } from "./ai-sdk";
 export {
   createDecisionSession,
   getDecisionAvailability,

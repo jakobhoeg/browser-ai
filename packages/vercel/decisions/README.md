@@ -14,7 +14,7 @@ In a Chrome page with the model available, pass `browserDecision()` to `experime
 
 ```ts
 import { experimental_decide } from "ai";
-import { browserDecision } from "@browser-ai/decisions/ai-sdk";
+import { browserDecision } from "@browser-ai/decisions";
 
 const result = await experimental_decide({
   model: browserDecision(),

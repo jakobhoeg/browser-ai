@@ -1,5 +1,5 @@
+import { browserDecision } from "@browser-ai/decisions";
 import {
-  browserDecision,
   createBrowserDecision,
   createBrowserDecisionModel,
   getBrowserDecisionModelAvailability,
