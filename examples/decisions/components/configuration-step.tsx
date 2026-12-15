@@ -272,7 +272,7 @@ function QuestionEditor({ draft, update, remove }: QuestionEditorProps) {
                   update({
                     choices: choices.map((item) =>
                       item.uid === choice.uid
-                        ? { ...item, description: value.trim() ? value : null }
+                        ? { ...item, description: value === "" ? null : value }
                         : item,
                     ),
                   });
@@ -353,6 +353,39 @@ interface DraftTextFieldProps {
 
 const escapes = { n: "\n", r: "\r", "\\": "\\" } as const;
 
+function decodeDraftText(text: string) {
+  return text.replace(
+    /\\([nr\\])/g,
+    (_, escape: keyof typeof escapes) => escapes[escape],
+  );
+}
+
+function decodedOffset(text: string, offset: number, snap: "before" | "after") {
+  let decoded = offset;
+  for (const escape of text.matchAll(/\\[nr\\]/g)) {
+    if (escape.index >= offset) break;
+    if (escape.index + 1 < offset || snap === "before") decoded--;
+  }
+  return decoded;
+}
+
+function readDraftSelection(
+  field: HTMLInputElement | HTMLTextAreaElement,
+  escaped: boolean,
+) {
+  const text = field.value;
+  const start = field.selectionStart ?? text.length;
+  const end = field.selectionEnd ?? start;
+  if (!escaped) return { value: text, start, end };
+
+  // A caret inside an escape moves past that character. A range includes it.
+  return {
+    value: decodeDraftText(text),
+    start: decodedOffset(text, start, start === end ? "after" : "before"),
+    end: decodedOffset(text, end, "after"),
+  };
+}
+
 function DraftTextField({
   value,
   onValueChange,
@@ -371,10 +404,7 @@ function DraftTextField({
   }
 
   function updateEscapedText(text: string) {
-    const decoded = text.replace(
-      /\\([nr\\])/g,
-      (_, escape: keyof typeof escapes) => escapes[escape],
-    );
+    const decoded = decodeDraftText(text);
     // Keep the spelling the user is typing, including an unfinished escape.
     setEdit({ text, value: decoded });
     onValueChange(decoded);
@@ -388,31 +418,40 @@ function DraftTextField({
     else onValueChange(text);
   }
 
+  function replaceSelection(
+    field: HTMLInputElement | HTMLTextAreaElement,
+    inserted: string,
+  ) {
+    const { value, start, end } = readDraftSelection(field, escapedMode);
+    const leading = value.slice(0, start) + inserted;
+    const nextValue = leading + value.slice(end);
+    const text = encode(nextValue);
+    field.setRangeText(text, 0, field.value.length, "end");
+    const caret = encode(leading).length;
+    field.setSelectionRange(caret, caret);
+    setEdit({ text, value: nextValue });
+    onValueChange(nextValue);
+  }
+
   function onPaste(
     event: ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) {
     const pasted = event.clipboardData.getData("text/plain");
     // Inputs strip line breaks on paste. Textareas normalize carriage returns.
-    if (!needsEscapes(pasted)) return;
+    if (!pasted || (!escapedMode && !needsEscapes(pasted))) return;
     event.preventDefault();
-    const field = event.currentTarget;
-    const start = field.selectionStart ?? field.value.length;
-    const end = field.selectionEnd ?? start;
+    replaceSelection(event.currentTarget, pasted);
+  }
 
-    if (escapedMode) {
-      field.setRangeText(encode(pasted), start, end, "end");
-    } else {
-      const leadingText = encode(field.value.slice(0, start) + pasted);
-      const trailingText = encode(field.value.slice(end));
-      field.setRangeText(
-        leadingText + trailingText,
-        0,
-        field.value.length,
-        "end",
-      );
-      field.setSelectionRange(leadingText.length, leadingText.length);
-    }
-    updateEscapedText(field.value);
+  function onCopyOrCut(
+    event: ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>,
+  ) {
+    if (!escapedMode) return;
+    const { value, start, end } = readDraftSelection(event.currentTarget, true);
+    if (start === end) return;
+    event.preventDefault();
+    event.clipboardData.setData("text/plain", value.slice(start, end));
+    if (event.type === "cut") replaceSelection(event.currentTarget, "");
   }
 
   const props = {
@@ -422,6 +461,8 @@ function DraftTextField({
       edit?.value === value ? edit.text : escapedMode ? encode(value) : value,
     onChange,
     onPaste,
+    onCopy: onCopyOrCut,
+    onCut: onCopyOrCut,
   };
   return (
     <span className="draft-text-field">

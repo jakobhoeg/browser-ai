@@ -28,33 +28,42 @@ import type { Experimental_DecisionQuestion } from "ai";
 export const questions = ${literal(questions)} satisfies Record<string, Experimental_DecisionQuestion>;
 
 let model: Awaited<ReturnType<typeof createBrowserDecisionModel>> | undefined;
-let creating = false;${useAbort ? "\nlet controller: AbortController | undefined;" : ""}
+let pendingCreation: ${useAbort ? "AbortController" : "object"} | undefined;
 
 // Bind directly to the Create Decision Model button.
 export async function createSession() {
-  if (model || creating) return;
-  creating = true;${useAbort ? "\n  controller = new AbortController();" : ""}
+  if (model || pendingCreation) return;
+  const creation = ${useAbort ? "new AbortController()" : "{}"};
+  pendingCreation = creation;
   try {
-    const createdModel = await createBrowserDecisionModel(questions, {${useAbort ? "\n      signal: controller.signal," : ""}
+    const createdModel = await createBrowserDecisionModel(questions, {${useAbort ? "\n      signal: creation.signal," : ""}
       onDownloadProgress(event) {
-        if (event.lengthComputable && event.total > 0) {
+        if (pendingCreation === creation && event.lengthComputable && event.total > 0) {
           console.log(\`Downloaded \${Math.round(100 * event.loaded / event.total)}%\`);
         }
       },
-    });${useAbort ? "\n    if (controller.signal.aborted) {\n      createdModel.destroy();\n      return;\n    }" : ""}
+    });
+    if (pendingCreation !== creation) {
+      createdModel.destroy();
+      return;
+    }
     model = createdModel;
+  } catch (error) {
+    if (pendingCreation === creation) throw error;
   } finally {
-    creating = false;${useAbort ? "\n    controller = undefined;" : ""}
+    if (pendingCreation === creation) pendingCreation = undefined;
   }
-}${useAbort ? "\n\nexport function abortCreation() {\n  controller?.abort();\n}" : ""}
+}${useAbort ? "\n\nexport function abortCreation() {\n  const creation = pendingCreation;\n  pendingCreation = undefined;\n  creation?.abort();\n}" : ""}
 
 export function getSession() {
   return model;
 }
 
 export function destroySession() {
-  model?.destroy();
+  ${useAbort ? "abortCreation();" : "pendingCreation = undefined;"}
+  const activeModel = model;
   model = undefined;
+  activeModel?.destroy();
 }`;
 }
 
