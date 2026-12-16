@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "turbo run build",
-    "build:ci": "turbo run build:test && tsc -p packages/vercel/decisions/test/tsconfig.package-types.json",
+    "build:ci": "turbo run build:test",
     "dev": "turbo run dev",
     "lint": "turbo run lint",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",

@@ -1,7 +1,6 @@
 {
   "name": "@browser-ai/decisions",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.5.0",
   "description": "Typed wrapper for Chrome's built-in Decisions API",
   "repository": {
     "type": "git",
@@ -53,6 +52,9 @@
   "engines": {
     "node": ">=22"
   },
+  "dependencies": {
+    "@types/json-schema": "^7.0.15"
+  },
   "peerDependencies": {
     "ai": "~7.1.0"
   },
@@ -62,5 +64,8 @@
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
     "vitest": "^5.0.5"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

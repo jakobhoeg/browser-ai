@@ -8,12 +8,15 @@ description: Introduction to using @browser-ai packages with Vercel AI SDK v7
 | Package                       |  AI SDK v7  |
 | ----------------------------- | :---------: |
 | `@browser-ai/core`            | ✓ `≥ 3.0.0` |
+| `@browser-ai/decisions`       |  ✓ `0.5.1`  |
 | `@browser-ai/transformers-js` | ✓ `≥ 3.0.0` |
 | `@browser-ai/web-llm`         | ✓ `≥ 3.0.0` |
 | `@browser-ai/wllama`          | ✓ `≥ 3.0.0` |
 
 <Callout type="info">
-  Version 3 of the `@browser-ai` packages requires AI SDK `ai@^7.0.0` and Node.js `>=22`. If you are still on AI SDK v6, use the v2 packages and the [AI SDK v6 documentation](/docs/ai-sdk-v6).
+  The v3 releases of Core, Transformers.js, WebLLM, and wllama require
+  `ai@^7.0.0` and Node.js 22 or later. If you use AI SDK v6, see the [AI SDK v6
+  documentation](/docs/ai-sdk-v6) for compatible releases.
 </Callout>
 
 ## Installation
@@ -45,6 +48,12 @@ Access Chrome and Edge's built-in browser AI capabilities through the experiment
 - **Tool Calling**: Function calling with JSON format support
 
 [View Core Documentation →](/docs/ai-sdk-v7/core)
+
+### @browser-ai/decisions
+
+Classify and route text in Chrome with Boolean, choice, and score questions. Decisions requires Node.js 22 or later and `ai@~7.1.0` for both the direct API and the AI SDK adapter.
+
+[Route a support ticket](/docs/ai-sdk-v7/decisions/usage) or [check the browser and installation requirements](/docs/ai-sdk-v7/decisions/installation).
 
 ### @browser-ai/transformers-js
 
