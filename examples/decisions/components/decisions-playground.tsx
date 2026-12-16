@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   generateAvailabilityCode,
   generateExecutionCode,
@@ -17,7 +17,6 @@ import {
   questionsFingerprint,
   questionsToDrafts,
   type InputMode,
-  type InputState,
 } from "@/lib/schema";
 import { decodeShareHash, encodeShareHash } from "@/lib/share";
 import { useDecisionOperations } from "@/lib/use-decision-operations";
@@ -53,22 +52,45 @@ export function DecisionsPlayground() {
     setJsonInput(shared.jsonInput);
   }, []);
 
-  const validation =
-    editorMode === "visual"
-      ? draftsToQuestions(drafts)
-      : parseQuestionsJson(questionsJson);
+  const validation = useMemo(
+    () =>
+      editorMode === "visual"
+        ? draftsToQuestions(drafts)
+        : parseQuestionsJson(questionsJson),
+    [editorMode, drafts, questionsJson],
+  );
   const questionError =
     "errors" in validation ? (validation.errors[0] ?? null) : validation.error;
   const { questions } = validation;
+  const hasQuestions = questions !== null;
   const fingerprint = questions ? questionsFingerprint(questions) : null;
   const inputValue = inputMode === "text" ? textInput : jsonInput;
-  let input: InputState | null = null;
-  let inputError: string | null = null;
-  try {
-    input = parseInputState(inputMode, inputValue);
-  } catch (error) {
-    inputError = errorMessage(error);
-  }
+  const { input, inputError } = useMemo(() => {
+    try {
+      return {
+        input: parseInputState(inputMode, inputValue),
+        inputError: null,
+      };
+    } catch (error) {
+      return { input: null, inputError: errorMessage(error) };
+    }
+  }, [inputMode, inputValue]);
+
+  const getAvailabilityCode = useCallback(
+    () => (questions ? generateAvailabilityCode(questions) : null),
+    [questions],
+  );
+  const getSessionCode = useCallback(
+    () => (questions ? generateSessionCode(questions, useAbort) : null),
+    [questions, useAbort],
+  );
+  const getExecutionCode = useCallback(
+    () =>
+      hasQuestions && input !== null
+        ? generateExecutionCode(input, useAbort)
+        : null,
+    [hasQuestions, input, useAbort],
+  );
 
   const operations = useDecisionOperations({
     questions,
@@ -126,7 +148,7 @@ export function DecisionsPlayground() {
             <AvailabilityStep
               enabled={!!questions}
               state={operations.availability}
-              code={questions ? generateAvailabilityCode(questions) : null}
+              getCode={getAvailabilityCode}
               onCheck={operations.checkAvailability}
             />
             <SessionStep
@@ -139,7 +161,7 @@ export function DecisionsPlayground() {
               invalid={!questions}
               sessionElapsed={operations.session?.elapsed}
               creation={operations.creation}
-              code={questions ? generateSessionCode(questions, useAbort) : null}
+              getCode={getSessionCode}
               onCreate={operations.createSession}
               onAbort={operations.abortCreation}
               onDestroy={operations.destroySession}
@@ -156,11 +178,7 @@ export function DecisionsPlayground() {
                 !!operations.session && !!questions && !stale && input !== null
               }
               execution={operations.execution}
-              code={
-                questions && input !== null
-                  ? generateExecutionCode(input, useAbort)
-                  : null
-              }
+              getCode={getExecutionCode}
               onDecide={operations.decide}
               onAbort={operations.abortDecision}
             />

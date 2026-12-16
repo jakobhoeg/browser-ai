@@ -10,7 +10,7 @@ interface SessionStepProps {
   readonly invalid: boolean;
   readonly sessionElapsed?: number;
   readonly creation: CreationState | null;
-  readonly code: string | null;
+  readonly getCode: () => string | null;
   readonly onCreate: () => void;
   readonly onAbort: () => void;
   readonly onDestroy: () => void;
@@ -23,7 +23,7 @@ export function SessionStep({
   invalid,
   sessionElapsed,
   creation,
-  code,
+  getCode,
   onCreate,
   onAbort,
   onDestroy,
@@ -117,7 +117,7 @@ export function SessionStep({
       )}
       <CodeDisclosure
         title="View Session Creation Code"
-        code={code}
+        getCode={getCode}
         note="Bind createSession directly to the Create Decision Model button."
       />
     </StepCard>

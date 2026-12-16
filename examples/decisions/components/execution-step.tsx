@@ -1,4 +1,5 @@
 import { ArrowRight, Sparkles } from "lucide-react";
+import { useCallback } from "react";
 import { normalizeResult } from "@/lib/result";
 import type { ExecutionState } from "@/lib/use-decision-operations";
 import { CodeDisclosure } from "./code-disclosure";
@@ -7,7 +8,7 @@ import { ElapsedTime, StepCard } from "./step-card";
 interface ExecutionStepProps {
   readonly enabled: boolean;
   readonly execution: ExecutionState | null;
-  readonly code: string | null;
+  readonly getCode: () => string | null;
   readonly onDecide: () => void;
   readonly onAbort: () => void;
 }
@@ -19,11 +20,16 @@ function percentage(value: number) {
 export function ExecutionStep({
   enabled,
   execution,
-  code,
+  getCode,
   onDecide,
   onAbort,
 }: ExecutionStepProps) {
   const pending = execution?.status === "pending";
+  const result = execution?.status === "done" ? execution.result : null;
+  const getResultJson = useCallback(
+    () => (result ? JSON.stringify(result, null, 2) : null),
+    [result],
+  );
   return (
     <StepCard id="execution" step={5} title="Execution">
       <div className="control-row">
@@ -128,14 +134,14 @@ export function ExecutionStep({
             )}
             <CodeDisclosure
               title="Raw AI SDK Result JSON"
-              code={JSON.stringify(execution.result, null, 2)}
+              getCode={getResultJson}
             />
           </>
         )}
       </div>
       <CodeDisclosure
         title="View Execution Code"
-        code={code}
+        getCode={getCode}
         note="Save the Step 3 snippet as session.ts beside this module."
       />
     </StepCard>

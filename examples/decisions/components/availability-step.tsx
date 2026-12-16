@@ -6,14 +6,14 @@ import { ElapsedTime, StepCard } from "./step-card";
 interface AvailabilityStepProps {
   readonly enabled: boolean;
   readonly state: AvailabilityState | null;
-  readonly code: string | null;
+  readonly getCode: () => string | null;
   readonly onCheck: () => void;
 }
 
 export function AvailabilityStep({
   enabled,
   state,
-  code,
+  getCode,
   onCheck,
 }: AvailabilityStepProps) {
   return (
@@ -53,7 +53,7 @@ export function AvailabilityStep({
           {state.message}
         </p>
       )}
-      <CodeDisclosure title="View Initialization Code" code={code} />
+      <CodeDisclosure title="View Initialization Code" getCode={getCode} />
     </StepCard>
   );
 }
