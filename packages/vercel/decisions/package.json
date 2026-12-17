@@ -1,0 +1,71 @@
+{
+  "name": "@browser-ai/decisions",
+  "version": "0.5.0",
+  "description": "Typed wrapper for Chrome's built-in Decisions API",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jakobhoeg/browser-ai.git",
+    "directory": "packages/vercel/decisions"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "./native": {
+      "types": "./src/native.d.ts"
+    },
+    "./ai-sdk": {
+      "import": {
+        "types": "./dist/ai-sdk.d.mts",
+        "default": "./dist/ai-sdk.mjs"
+      },
+      "require": {
+        "types": "./dist/ai-sdk.d.ts",
+        "default": "./dist/ai-sdk.js"
+      }
+    }
+  },
+  "files": [
+    "dist/**/*",
+    "src/native.d.ts"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup",
+    "build:test": "npm run test:run && npm run build && npm run test:package-types",
+    "dev": "tsup --watch",
+    "check-types": "tsc --noEmit",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "test:package-types": "tsc -p test/tsconfig.package-types.json"
+  },
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@types/json-schema": "^7.0.15"
+  },
+  "peerDependencies": {
+    "ai": "~7.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "ai": "7.1.0",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.5"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -33,9 +33,12 @@ For detailed documentation, browser requirements and advanced usage, refer to th
 | Package                       | AI SDK v5 | AI SDK v6 |  AI SDK v7  |
 | ----------------------------- | :-------: | :-------: | :---------: |
 | `@browser-ai/core`            | ✓ `1.0.0` |  ✓ `2.x`  | ✓ `≥ 3.0.0` |
+| `@browser-ai/decisions`       |     -     |     -     |  ✓ `0.5.1`  |
 | `@browser-ai/transformers-js` | ✓ `1.0.0` |  ✓ `2.x`  | ✓ `≥ 3.0.0` |
 | `@browser-ai/web-llm`         | ✓ `1.0.0` |  ✓ `2.x`  | ✓ `≥ 3.0.0` |
 | `@browser-ai/wllama`          |     -     |     -     | ✓ `≥ 3.0.0` |
+
+Use `ai@~7.1.0` with Decisions. See [Decisions setup and browser compatibility](https://browser-ai.dev/docs/ai-sdk-v7/decisions/installation).
 
 ```bash
 # For Chrome/Edge built-in browser AI models
@@ -126,6 +129,7 @@ for await (const chunk of result.textStream) {
 
 ### Example applications
 
+- [Decisions Playground](./examples/decisions/README.md) to route a support ticket in Chrome with text and JSON input
 - Huggingface Transformers.js AI SDK v5: [next-vercel-ai-sdk-v5-transformers-js-example](https://github.com/huggingface/transformers.js-examples/tree/main/next-vercel-ai-sdk-v5)
 - Huggingface Transformers.js AI SDK v6: [next-vercel-ai-sdk-v6-transformers-js-example](https://github.com/huggingface/transformers.js-examples/blob/main/next-vercel-ai-sdk-v6-tool-calling)
 

@@ -1,0 +1,191 @@
+---
+title: Usage
+description: Classify text in Chrome with @browser-ai/decisions and the Vercel AI SDK.
+meta:
+  contentType: How-to
+---
+
+Use `@browser-ai/decisions` from your app’s browser code. [Set up Chrome Beta](/docs/ai-sdk-v7/decisions/installation#chrome-setup) before running these examples.
+
+## Route a Support Ticket
+
+Use the same ticket to check whether a customer is blocked, pick a team, and score urgency. These examples assume the model is already available. For first-time setup, see [Download Progress Tracking](#download-progress-tracking).
+
+```ts
+import { experimental_decide } from "ai";
+import { browserDecision } from "@browser-ai/decisions";
+
+const model = browserDecision();
+const ticket = "I can’t sign in after resetting my password.";
+```
+
+### Boolean Question
+
+Ask a yes-or-no question. The answer gives the probability of `true`, from `0` to `1`.
+
+```ts
+const { answers: booleanAnswers } = await experimental_decide({
+  model,
+  state: ticket,
+  questions: {
+    blocked: {
+      type: "boolean",
+      instructions: "Is the customer unable to access their account?",
+    },
+  },
+});
+
+console.log(booleanAnswers.blocked.probability);
+```
+
+### Choice Question
+
+Use the keys in `criteria` as the available labels. TypeScript infers the answer as `"billing" | "accounts" | "product"`.
+
+```ts
+const choiceQuestions = {
+  team: {
+    type: "choice",
+    instructions: "Which team should handle this ticket?",
+    criteria: {
+      billing: "Invoices and payments",
+      accounts: "Sign-in and account access",
+      product: "Product defects and feature requests",
+    },
+  },
+} as const;
+
+const { answers: choiceAnswers } = await experimental_decide({
+  model,
+  state: ticket,
+  questions: choiceQuestions,
+});
+
+console.log(choiceAnswers.team.choice);
+```
+
+### Score Question
+
+List the rubric levels from lowest to highest. With three levels, the score ranges from `0` to `2` and can be fractional.
+
+```ts
+const { answers: scoreAnswers } = await experimental_decide({
+  model,
+  state: ticket,
+  questions: {
+    urgency: {
+      type: "score",
+      instructions: "How urgently should the team respond?",
+      criteria: ["Can wait", "Handle today", "Respond now"],
+    },
+  },
+});
+
+console.log(scoreAnswers.urgency.score);
+```
+
+See [Questions and limits](/docs/ai-sdk-v7/decisions/api-reference#questions-and-limits) for supported question and option counts.
+
+## Download Progress Tracking
+
+Check readiness for the same questions you’ll use to create the model. A click starts setup so Chrome can download the model if needed.
+
+Add a button to your page. Keep it disabled until the availability check finishes.
+
+```html
+<button id="route-ticket" type="button" disabled>Route ticket</button>
+```
+
+In a browser module, reuse `experimental_decide`, `ticket`, and `choiceQuestions` from above. Run the setup code after the button is in the page.
+
+```ts
+import {
+  createBrowserDecisionModel,
+  getBrowserDecisionModelAvailability,
+} from "@browser-ai/decisions/ai-sdk";
+
+const routeButton = document.getElementById("route-ticket");
+if (!(routeButton instanceof HTMLButtonElement)) {
+  throw new Error("Missing Route ticket button.");
+}
+
+const availability = await getBrowserDecisionModelAvailability(choiceQuestions);
+console.log("Decisions availability:", availability);
+routeButton.disabled = availability === "unavailable";
+
+routeButton.addEventListener("click", async () => {
+  routeButton.disabled = true;
+  try {
+    await routeTicket();
+  } catch (error) {
+    console.error(error);
+  } finally {
+    routeButton.disabled = false;
+  }
+});
+```
+
+In the same module, create the model from the click and report download progress. Reuse the model for the text ticket and a JSON follow-up.
+
+```ts
+async function routeTicket() {
+  const model = await createBrowserDecisionModel(choiceQuestions, {
+    onDownloadProgress({ loaded }) {
+      console.log(`Download progress: ${Math.round(loaded * 100)}%`);
+    },
+  });
+
+  try {
+    const initial = await experimental_decide({
+      model,
+      state: ticket,
+      questions: choiceQuestions,
+    });
+    const followUp = await experimental_decide({
+      model,
+      state: { message: ticket, affectedUsers: 180 },
+      questions: choiceQuestions,
+    });
+    console.log(initial.answers.team.choice, followUp.answers.team.choice);
+  } finally {
+    model.destroy();
+  }
+}
+```
+
+## Classify the Ticket with the Direct API
+
+Use `createDecisionSession()` to read Chrome’s labels and probabilities directly. Call `classifyTicket()` from a click handler when Chrome needs to download the model.
+
+```ts
+import { createDecisionSession } from "@browser-ai/decisions";
+
+async function classifyTicket(text: string) {
+  const session = await createDecisionSession({
+    questions: [
+      {
+        id: "team",
+        type: "choice",
+        prompt: "Which team should handle this ticket?",
+        options: [
+          { label: "billing", description: "Invoices and payments" },
+          { label: "accounts", description: "Sign-in and account access" },
+          {
+            label: "product",
+            description: "Product defects and feature requests",
+          },
+        ],
+      },
+    ],
+  });
+
+  try {
+    const result = await session.decide(text);
+    return result.team;
+  } finally {
+    session.destroy();
+  }
+}
+```
+
+See the [API Reference](/docs/ai-sdk-v7/decisions/api-reference) for input formats, result fields, and cancellation. For a comparison of the direct and SDK APIs with all three question types, see the [support-ticket walkthrough in the package README](https://github.com/jakobhoeg/browser-ai/blob/main/packages/vercel/decisions/README.md#route-a-ticket-with-the-direct-api). Try both text and JSON in the [Decisions Playground](https://github.com/jakobhoeg/browser-ai/tree/main/examples/decisions).

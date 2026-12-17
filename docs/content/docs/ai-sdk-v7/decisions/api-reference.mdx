@@ -1,0 +1,188 @@
+---
+title: API Reference
+description: Look up package exports, question limits, results, and cancellation behavior.
+meta:
+  contentType: Reference
+---
+
+Use this reference to look up the AI SDK adapter, direct session functions, and how each API handles questions and results. See [Installation](/docs/ai-sdk-v7/decisions/installation) for browser and peer requirements.
+
+The root and `/ai-sdk` entry points support ECMAScript modules and CommonJS. You can import them on a server, but session creation and decisions require Chrome.
+
+<span id="package-exports" />
+
+## AI SDK Functions
+
+Import these functions from `@browser-ai/decisions/ai-sdk`. The root package also exports `browserDecision()`.
+
+### `browserDecision(options?)`
+
+Creates a model for `experimental_decide()` that opens and closes a Chrome session for each decision. Use it when Chrome already reports `available`.
+
+**Parameters**
+
+- `options` ([`CreateDecisionSessionOptions`](#setup-options), optional) configures cancellation and download progress for the model.
+
+**Returns** `Experimental_DecisionModelV4`
+
+### `createBrowserDecision(options?)`
+
+Creates a provider that applies the same default setup options to each model it creates.
+
+**Parameters**
+
+- `options` ([`CreateDecisionSessionOptions`](#setup-options), optional) sets the provider defaults. You can override either option when you call the returned provider.
+
+**Returns** `(options?: CreateDecisionSessionOptions) => Experimental_DecisionModelV4`
+
+### `createBrowserDecisionModel(questions, options?)`
+
+Creates a reusable model for `experimental_decide()` with a single Chrome session. Pass equivalent [questions](#questions-and-limits) to every request. Call from a click when first-time setup requires user activation.
+
+**Parameters**
+
+- `questions` is the AI SDK question map keyed by question ID.
+- `options` ([`CreateDecisionSessionOptions`](#setup-options), optional) controls setup and the session lifetime.
+
+**Returns** `Promise<Experimental_DecisionModelV4 & { destroy(): void }>`
+
+### `getBrowserDecisionModelAvailability(questions)`
+
+Checks Chrome’s readiness for the AI SDK questions without opening a session.
+
+**Parameters**
+
+- `questions` is the AI SDK question map keyed by question ID.
+
+**Returns** `Promise<DecisionAvailability>`. See [Availability and download](#availability-and-download) for the possible states.
+
+## Direct API Functions
+
+Import these functions from `@browser-ai/decisions` to run decisions through a reusable Chrome session.
+
+### `createDecisionSession(schema, options?)`
+
+Opens a Chrome session for the given schema. Call from a click when first-time setup requires user activation.
+
+**Parameters**
+
+- `schema` (`DecisionSchema`) contains a `questions` array. See [Questions and limits](#questions-and-limits).
+- `options` ([`CreateDecisionSessionOptions`](#setup-options), optional) controls setup and the session lifetime.
+
+**Returns** `Promise<DecisionSession>`
+
+### `getDecisionAvailability(schema)`
+
+Checks Chrome’s readiness for the direct schema without opening a session.
+
+**Parameters**
+
+- `schema` (`DecisionSchema`) contains a `questions` array.
+
+**Returns** `Promise<DecisionAvailability>`. See [Availability and download](#availability-and-download) for the possible states.
+
+## Native Chrome types
+
+Use the type-only `@browser-ai/decisions/native` entry point to add TypeScript declarations for Chrome’s global `DecisionModel`.
+
+```ts
+import type {} from "@browser-ai/decisions/native";
+```
+
+## Session and Model Methods
+
+### `session.decide(text, options?)`
+
+Runs the session’s questions against a text input.
+
+**Parameters**
+
+- `text` (`string`) is the input to classify or score.
+- `options` (`DecideOptions`, optional) accepts a `signal` that cancels this request and leaves the session available.
+
+**Returns** `Promise<DecisionResult>` with entries keyed by question ID. See [Inputs and results](#inputs-and-results).
+
+### `destroy()`
+
+Closes the Chrome session. Call this on a `DecisionSession` or the reusable model returned by `createBrowserDecisionModel()` when you finish using it.
+
+**Returns** `void`
+
+## Availability and download
+
+Check readiness before offering session setup. Both availability helpers return `unavailable` when Chrome’s API is absent. In that context, session creation rejects with `NotSupportedError`.
+
+| State          | Meaning                                                          |
+| -------------- | ---------------------------------------------------------------- |
+| `unavailable`  | Chrome can’t create a model for these questions in this context. |
+| `downloadable` | Chrome can download the model during setup.                      |
+| `downloading`  | Chrome is downloading the model.                                 |
+| `available`    | Chrome reports that the model is ready.                          |
+
+### Setup options
+
+`CreateDecisionSessionOptions` accepts two optional fields.
+
+- `signal?: AbortSignal` cancels setup or closes the session after creation. See [Cancellation and cleanup](#cancellation-and-cleanup) for how signals behave when you reuse a session.
+- `onDownloadProgress?: (event: ProgressEvent) => void` receives download progress. The event’s `loaded` value ranges from `0` to `1`, with `total` set to `1`.
+
+## Questions and limits
+
+Both APIs accept 1–16 questions. Use unique, nonblank question IDs and nonblank prompt strings. Use well-formed Unicode for question IDs and option labels, and keep labels unique within each question.
+
+| Question | Direct `DecisionSchema`                                    | AI SDK question map                                                                                             |
+| -------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Boolean  | Set `type: "boolean"` and omit `options`.                  | Use `type: "boolean"` and omit `criteria` or set it to `null`.                                                  |
+| Choice   | Pass 2–26 labeled options with optional descriptions.      | Pass 2–26 labels as keys in `criteria`, with string or `null` descriptions.                                     |
+| Score    | Pass 2–11 labeled options in order from lowest to highest. | Pass 2–11 strings as an ordered `criteria` array. The adapter uses the zero-based index as each option’s label. |
+
+The direct schema stores questions in a `questions` array with `id`, `type`, and `prompt` fields. The SDK map uses each question ID as a key and supplies a `type`, `instructions`, and any criteria.
+
+For a reusable SDK model, pass equivalent questions on every request. The adapter compares IDs, types, prompts, choice labels and descriptions, and the order of score levels. You can reorder question or choice keys without recreating the model.
+
+## Inputs and results
+
+Pass a text string to `session.decide()`. With `experimental_decide()`, pass a text string, a JSON object, or an ordered array of text and JSON parts. To pass a top-level JSON array or a JSON string, wrap it in a `{ type: "json", value }` part.
+
+The adapter serializes the JSON parts and joins the text with blank lines. The combined text must contain a non-whitespace character. File parts raise an error.
+
+| Value      | Direct result keyed by question ID                                              | AI SDK result                                                           |
+| ---------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Boolean    | `label` is `"true"` or `"false"`. Read both probabilities from `probabilities`. | `answers[id].probability` reports the probability of `true`.            |
+| Choice     | `label` identifies the winning option.                                          | `answers[id].choice` identifies the winning option.                     |
+| Score      | `score` is optional and uses Chrome’s native value.                             | `answers[id].score` requires Chrome’s zero-based `score` field.         |
+| Confidence | Read `confidence` for each result.                                              | Read confidence by question ID from the `browser-ai` provider metadata. |
+
+Choice and score answers in the adapter include label-keyed probabilities. Scores can be fractional and range from `0` to the number of levels minus one. The [Chrome compatibility notes](/docs/ai-sdk-v7/decisions/installation#check-score-compatibility) describe the older `expectedScore` field.
+
+The adapter raises an error when Chrome omits a requested score. It reports unsupported warnings for explicit `maxOutputTokens` and `reasoning` and returns no token counts.
+
+### Read a confidence value
+
+After `experimental_decide()` returns `result`, check the metadata before reading confidence. This example reads a numeric value for the `team` question when one is present.
+
+```ts
+const confidence = result.providerMetadata?.["browser-ai"]?.confidence;
+
+if (
+  confidence &&
+  typeof confidence === "object" &&
+  "team" in confidence &&
+  typeof confidence.team === "number"
+) {
+  console.log(confidence.team);
+}
+```
+
+## Cancellation and cleanup
+
+Use separate abort controllers when a session needs to outlive individual decisions.
+
+| Signal                                                                         | Effect                                                                                                                   |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `signal` passed to `createDecisionSession()` or `createBrowserDecisionModel()` | Cancels setup or ends the session after creation.                                                                        |
+| `signal` passed to direct `session.decide()`                                   | Cancels that decision and leaves the session available.                                                                  |
+| SDK `abortSignal` with a reusable model                                        | Cancels that decision and leaves the model available.                                                                    |
+| Model `signal` or SDK `abortSignal` with `browserDecision()`                   | Cancels the request, including setup. The provider closes its session when the request finishes, fails, or is cancelled. |
+
+With a reusable model, call `experimental_decide()` again with a fresh request signal after cancelling a decision. If you abort the setup signal, create a new model before sending another request.

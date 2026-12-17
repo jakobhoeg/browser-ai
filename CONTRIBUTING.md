@@ -37,6 +37,8 @@ You can then run `npm run dev` which will run the local development server and r
 
 To test the packages, run `npm run test`.
 
+For Decisions, follow the [playground setup](./examples/decisions/README.md) and check [browser compatibility](./packages/vercel/decisions/README.md#install-and-enable-decisions-in-chrome).
+
 ### Pull requests
 
 To open a PR with changes, do the following:

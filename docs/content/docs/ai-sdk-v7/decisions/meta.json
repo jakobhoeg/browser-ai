@@ -1,0 +1,6 @@
+{
+  "title": "@browser-ai/decisions",
+  "description": "Classify and score text with Chrome’s native model",
+  "icon": "Scale",
+  "pages": ["index", "installation", "usage", "api-reference"]
+}

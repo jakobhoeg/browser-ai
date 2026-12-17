@@ -1,0 +1,64 @@
+---
+title: Installation
+description: Install @browser-ai/decisions and enable Chrome’s on-device model
+meta:
+  contentType: How-to
+---
+
+Install `@browser-ai/decisions` with its AI SDK peer dependency, then enable Chrome’s native Decisions API.
+
+## Package Installation
+
+Use Node.js 22 or later. Install Decisions alongside its required `ai@~7.1.0` peer dependency.
+
+```bash
+npm install @browser-ai/decisions 'ai@~7.1.0'
+```
+
+### Type-check the SDK example
+
+The AI SDK’s TypeScript declarations use Node.js types. If your project lacks them, install the types for your Node.js version. For Node.js 22, run the following command.
+
+```bash
+npm install -D @types/node@22
+```
+
+If your `tsconfig.json` sets `compilerOptions.types`, include `"node"` in that list.
+
+## Chrome Setup
+
+Use **Chrome Beta** for this setup. Versions `160.0.8195.19` and `161.0.8219.4` passed native tests, including checks for the zero-based `score` field.
+
+Run decisions in a secure Chrome context, such as an HTTPS page or `http://localhost:3000`. The API’s proposed status and desktop shipping plans are tracked on [Chrome Status](https://chromestatus.com/feature/5155080092385280).
+
+1. Open `chrome://flags/#decisions-api` and select **Enabled with EmbeddingGemma V1**.
+2. Relaunch Chrome and enable **On-device AI** in Chrome settings.
+3. Disable the WebAI Studio extension and open your app on the secure URL.
+
+## Verifying Installation
+
+Call `getDecisionAvailability()` from your app’s browser code to check whether Chrome can run your questions.
+
+```ts
+import { getDecisionAvailability } from "@browser-ai/decisions";
+
+const availability = await getDecisionAvailability({
+  questions: [
+    {
+      id: "customer_blocked",
+      type: "boolean",
+      prompt: "Is the customer unable to continue their work?",
+    },
+  ],
+});
+
+console.log(availability);
+```
+
+See [availability and download](/docs/ai-sdk-v7/decisions/api-reference#availability-and-download) for the readiness states. The [download progress example](/docs/ai-sdk-v7/decisions/usage#download-progress-tracking) shows how to start setup from a click.
+
+### Check score compatibility
+
+Chrome `159.0.8154.58` can report `available` and return the legacy `expectedScore` field. The direct API preserves Chrome’s result. The adapter requires the zero-based `score` field for score questions.
+
+Use Chrome’s native API. WebAI Studio `0.12.11` returned probability arrays during testing. The adapter expects probabilities keyed by label.
