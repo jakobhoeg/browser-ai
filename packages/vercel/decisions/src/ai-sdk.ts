@@ -279,6 +279,20 @@ async function decideWithSession(
   };
 }
 
+function wrapRetryableAbortReason(reason: unknown): DOMException | undefined {
+  if (
+    reason instanceof Error &&
+    "isRetryable" in reason &&
+    reason.isRetryable === true
+  ) {
+    // The SDK's retry loop only observes the request signal.
+    return Object.assign(
+      new DOMException("The browser decision was aborted.", "AbortError"),
+      { cause: reason },
+    );
+  }
+}
+
 /** Creates a provider that opens and closes a Chrome session for each decision. */
 export function createBrowserDecision({
   signal: defaultSignal,
@@ -315,17 +329,8 @@ export function createBrowserDecision({
         return result;
       } catch (error) {
         const modelAbortReason: unknown = modelSignal?.reason;
-        if (
-          signal?.reason === modelAbortReason &&
-          modelAbortReason instanceof Error &&
-          "isRetryable" in modelAbortReason &&
-          modelAbortReason.isRetryable === true
-        ) {
-          // The SDK's retry loop only observes the request signal.
-          throw Object.assign(
-            new DOMException("The browser decision was aborted.", "AbortError"),
-            { cause: modelAbortReason },
-          );
+        if (signal?.reason === modelAbortReason) {
+          throw wrapRetryableAbortReason(modelAbortReason) ?? error;
         }
         throw error;
       } finally {
@@ -360,6 +365,7 @@ export async function createBrowserDecisionModel(
 ): Promise<Experimental_DecisionModelV4 & { destroy(): void }> {
   const native = requireDecisionModel();
   const schema = translateQuestions(questions);
+  const lifetimeSignal = options?.signal;
   const session = await createSessionFromModel(native, schema, options);
 
   return {
@@ -367,7 +373,14 @@ export async function createBrowserDecisionModel(
     async doDecide(options) {
       const input = translateState(options.state);
       assertMatchingQuestions(schema, translateQuestions(options.questions));
-      return decideWithSession(session, schema, input, options);
+      try {
+        return await decideWithSession(session, schema, input, options);
+      } catch (error) {
+        if (error === lifetimeSignal?.reason) {
+          throw wrapRetryableAbortReason(error) ?? error;
+        }
+        throw error;
+      }
     },
     destroy() {
       session.destroy();

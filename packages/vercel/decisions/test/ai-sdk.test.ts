@@ -870,6 +870,48 @@ test("keeps the session usable after aborting an in-flight SDK request", async (
   expect(session.destroy).not.toHaveBeenCalled();
 });
 
+test("does not retry when a reusable model's lifetime abort has a retryable reason", async () => {
+  const { native, session } = stubDecisionModel();
+  const lifetime = new AbortController();
+  const reason = new APICallError({
+    message: "Cancelled with an API error",
+    url: "https://example.test/decide",
+    requestBodyValues: {},
+    isRetryable: true,
+  });
+  const model = await createBrowserDecisionModel(questions, {
+    signal: lifetime.signal,
+  });
+  const { signal } = native.create.mock.calls[0][0];
+  session.decide
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          });
+        }),
+    )
+    .mockRejectedValue(
+      new DOMException("Session destroyed", "InvalidStateError"),
+    );
+
+  const pending = experimental_decide({
+    model,
+    state: supportTicketInput,
+    questions,
+    maxRetries: 1,
+  });
+  await vi.waitFor(() => expect(session.decide).toHaveBeenCalledTimes(1));
+  const rejected = expect(pending).rejects.toMatchObject({
+    name: "AbortError",
+    cause: reason,
+  });
+  lifetime.abort(reason);
+  await rejected;
+  expect(session.decide).toHaveBeenCalledTimes(1);
+});
+
 test.each(["setup signal", "destroy"] as const)(
   "leaves session cleanup to Chrome through %s",
   async (cleanup) => {
